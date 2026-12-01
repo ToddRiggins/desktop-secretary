@@ -84,6 +84,7 @@ bool App::Init() {
     if (groups_.empty()) return false;
 
     if (created_default) Save();
+    StartAutomaticUpdateCheck(host_);
     return true;
 }
 
@@ -351,6 +352,23 @@ LRESULT App::HandleHost(UINT message, WPARAM wparam, LPARAM lparam) {
                                      }),
                       groups_.end());
         Save();
+        return 0;
+    }
+
+    case kUpdateAvailableMessage: {
+        auto* info = reinterpret_cast<UpdateInfo*>(lparam);
+        if (info) {
+            HWND target = host_;
+            for (const std::unique_ptr<GroupWindow>& group : groups_) {
+                if (group->hwnd() && IsWindowVisible(group->hwnd())) {
+                    target = group->hwnd();
+                    break;
+                }
+            }
+            if (!target || target == host_) target = GetDesktopWindow();
+            ShowUpdatePrompt(target, *info);
+            delete info;
+        }
         return 0;
     }
 

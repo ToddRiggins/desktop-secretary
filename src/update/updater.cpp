@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <string>
 #include <thread>
@@ -536,8 +537,12 @@ void CheckForUpdates(HWND owner) {
         return;
     }
 
+    ShowUpdatePrompt(owner, UpdateInfo{check.version, check.url});
+}
+
+void ShowUpdatePrompt(HWND owner, const UpdateInfo& update) {
     std::wstring content = L"Version ";
-    content += check.version;
+    content += update.version;
     content += L" is available. You are running ";
     content += kAppVersion;
     content += L".\n\nDownload and install it now?";
@@ -547,14 +552,14 @@ void CheckForUpdates(HWND owner) {
         return;
     }
 
-    const std::wstring destination = TempInstallerPath(check.version);
+    const std::wstring destination = TempInstallerPath(update.version);
     if (destination.empty()) {
         MessageBoxW(owner, L"Could not build a download path.", kUpdateTitle,
                     MB_OK | MB_ICONERROR);
         return;
     }
 
-    if (!DownloadWithProgress(owner, check.url, destination)) {
+    if (!DownloadWithProgress(owner, update.url, destination)) {
         MessageBoxW(owner, L"The update could not be downloaded.", kUpdateTitle,
                     MB_OK | MB_ICONERROR);
         return;
@@ -567,4 +572,18 @@ void CheckForUpdates(HWND owner) {
         ShellExecuteW(owner, L"open", destination.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         PostQuitMessage(0);
     }
+}
+
+void StartAutomaticUpdateCheck(HWND notify_window) {
+    std::thread([notify_window]() {
+        std::this_thread::sleep_for(std::chrono::seconds(2));
+        const UpdateCheck check = QueryLatestRelease();
+        if (!check.success || !check.available) return;
+
+        auto* info = new UpdateInfo{check.version, check.url};
+        if (!PostMessageW(notify_window, kUpdateAvailableMessage, 0,
+                          reinterpret_cast<LPARAM>(info))) {
+            delete info;
+        }
+    }).detach();
 }
