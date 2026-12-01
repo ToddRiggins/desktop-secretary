@@ -58,6 +58,7 @@ private:
     void ShowAll();
     void ShowGroup(size_t index);
     void ReopenGroup(size_t index);
+    void DeleteClosedGroup(size_t index);
     GroupWindow* CreateGroup(GroupState state, bool activate = false);
     void Shutdown();
 

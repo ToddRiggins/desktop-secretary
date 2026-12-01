@@ -33,6 +33,7 @@ constexpr UINT kFontFirst = 100;
 // groups were open.
 constexpr UINT kGroupOpenFirst = 1000;
 constexpr UINT kGroupClosedFirst = 2000;
+constexpr UINT kGroupDeleteFirst = 4000;
 
 constexpr float kFontScales[] = {0.9f, 1.0f, 1.15f, 1.3f};
 constexpr const wchar_t* kFontLabels[] = {L"Small", L"Normal", L"Large", L"Extra large"};
@@ -240,6 +241,19 @@ void App::ReopenGroup(size_t index) {
     Save();
 }
 
+void App::DeleteClosedGroup(size_t index) {
+    if (index >= closed_groups_.size()) return;
+    if (MessageBoxW(host_,
+                    L"Permanently remove this hidden group from Desktop Secretary?\n\n"
+                    L"Its tab folders and files will remain on disk.",
+                    L"Desktop Secretary",
+                    MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) {
+        return;
+    }
+    closed_groups_.erase(closed_groups_.begin() + static_cast<ptrdiff_t>(index));
+    Save();
+}
+
 void App::AppendGroupsMenu(HMENU menu, HWND exclude) const {
     HMENU groups = CreatePopupMenu();
     bool any = false;
@@ -268,6 +282,25 @@ void App::AppendGroupsMenu(HMENU menu, HWND exclude) const {
         any = true;
     }
 
+    if (!closed_groups_.empty()) {
+        HMENU deletes = CreatePopupMenu();
+        for (size_t i = 0; i < closed_groups_.size(); ++i) {
+            std::wstring label;
+            for (const TabState& tab : closed_groups_[i].tabs) {
+                if (tab.title.empty()) continue;
+                if (!label.empty()) label += L" · ";
+                label += tab.title;
+            }
+            if (label.empty()) {
+                label = closed_groups_[i].title.empty() ? L"Group" : closed_groups_[i].title;
+            }
+            AppendMenuW(deletes, MF_STRING, kGroupDeleteFirst + static_cast<UINT>(i),
+                        label.c_str());
+        }
+        AppendMenuW(groups, MF_POPUP, reinterpret_cast<UINT_PTR>(deletes),
+                    L"Delete hidden group");
+    }
+
     if (!any) {
         AppendMenuW(groups, MF_STRING | MF_GRAYED, 0,
                     exclude ? L"No other groups" : L"No groups");
@@ -282,6 +315,11 @@ bool App::HandleGroupsMenuCommand(UINT command) {
     }
     if (command >= kGroupClosedFirst && command < kGroupClosedFirst + closed_groups_.size()) {
         ReopenGroup(command - kGroupClosedFirst);
+        return true;
+    }
+    if (command >= kGroupDeleteFirst &&
+        command < kGroupDeleteFirst + closed_groups_.size()) {
+        DeleteClosedGroup(command - kGroupDeleteFirst);
         return true;
     }
     return false;

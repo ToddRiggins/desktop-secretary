@@ -61,7 +61,7 @@ Status key: `[ ]` open, `[x]` done, `[~]` in progress.
 
 - [x] Undo/move journal for drops and “Move to Desktop,” with destination/reveal/undo.
 - [x] Hide/reopen closed tabs and archive their tab folders.
-- [ ] Permanently delete hidden groups.
+- [x] Permanently delete hidden groups.
 - [ ] Recovery scan for orphaned `Groups\<guid>` folders.
 - [ ] Search/filter, sort, and multi-select within tabs.
 - [ ] File-system watcher per tab folder for external changes.
