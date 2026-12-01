@@ -27,8 +27,10 @@ constexpr UINT kTrayDocumentation = 5;
 constexpr UINT kTrayAbout = 6;
 constexpr UINT kTrayCheckUpdates = 7;
 constexpr UINT kFontFirst = 100;
-constexpr UINT kGroupOpenFirst = 300;
-constexpr UINT kGroupClosedFirst = 500;
+// Keep the open/closed group ranges disjoint; 300/500 collided once 200
+// groups were open.
+constexpr UINT kGroupOpenFirst = 1000;
+constexpr UINT kGroupClosedFirst = 2000;
 
 constexpr float kFontScales[] = {0.9f, 1.0f, 1.15f, 1.3f};
 constexpr const wchar_t* kFontLabels[] = {L"Small", L"Normal", L"Large", L"Extra large"};
