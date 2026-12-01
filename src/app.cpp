@@ -18,6 +18,8 @@ constexpr UINT kGroupClosedMessage = WM_APP + 2;
 constexpr UINT kQuitMessage = WM_APP + 3;
 constexpr UINT_PTR kTrayRetryTimer = 1;
 constexpr UINT kTrayRetryDelayMs = 5000;
+constexpr UINT_PTR kSaveTimer = 2;
+constexpr UINT kSaveDelayMs = 300;
 
 constexpr UINT kTrayNewGroup = 1;
 constexpr UINT kTrayShowAll = 2;
@@ -374,13 +376,8 @@ POINT App::SnapGroupPosition(GroupWindow& moving, int left, int top) const {
         consider_y(monitor.rcWork.bottom - card_height);
     }
 
-    for (const std::unique_ptr<GroupWindow>& group : groups_) {
-        if (group.get() == &moving || !group->hwnd() || !IsWindowVisible(group->hwnd())) {
-            continue;
-        }
-        const RECT other = group->CardRect();
-        if (other.right <= other.left || other.bottom <= other.top) continue;
-
+    const auto consider_other = [&](const RECT& other) {
+        if (other.right <= other.left || other.bottom <= other.top) return;
         consider_x(other.left);
         consider_x(other.right - card_width);
         consider_x(other.right);
@@ -389,6 +386,21 @@ POINT App::SnapGroupPosition(GroupWindow& moving, int left, int top) const {
         consider_y(other.bottom - card_height);
         consider_y(other.bottom);
         consider_y(other.top - card_height);
+    };
+
+    if (drag_cards_valid_) {
+        for (const DragCard& entry : drag_cards_) {
+            if (entry.hwnd == moving.hwnd()) continue;
+            consider_other(entry.card);
+        }
+    } else {
+        for (const std::unique_ptr<GroupWindow>& group : groups_) {
+            if (group.get() == &moving || !group->hwnd() ||
+                !IsWindowVisible(group->hwnd())) {
+                continue;
+            }
+            consider_other(group->CardRect());
+        }
     }
 
     if (best_x <= threshold) result.x = snapped_left - shadow;
@@ -396,12 +408,6 @@ POINT App::SnapGroupPosition(GroupWindow& moving, int left, int top) const {
     return result;
 }
 
-void App::NotifyFilesMoved() {
-    for (std::unique_ptr<GroupWindow>& group : groups_) {
-        group->PruneMissingItems();
-    }
-    Save();
-}
 
 void App::ShowSettings(HWND owner) {
     HWND target = owner;
@@ -462,9 +468,11 @@ void App::CheckForUpdates(HWND owner) {
 }
 
 void App::Save() {
+    if (host_) KillTimer(host_, kSaveTimer);
     AppState state;
     state.scale = user_scale_;
     state.snap = snap_enabled_;
+    state.closed_groups.reserve(closed_groups_.size());
     state.closed_groups = closed_groups_;
     state.groups.reserve(groups_.size());
     for (const std::unique_ptr<GroupWindow>& group : groups_) {
@@ -473,7 +481,22 @@ void App::Save() {
         group->Capture(captured);
         state.groups.push_back(std::move(captured));
     }
-    SaveState(state);
+    if (!SaveState(state)) {
+        if (!save_failure_reported_ && host_ && !stopping_) {
+            MessageBoxW(host_,
+                        L"Desktop Secretary could not save its state. Recent group or tab "
+                        L"changes may be lost. Check that the app data folder is writable.",
+                        L"Desktop Secretary", MB_OK | MB_ICONWARNING);
+            save_failure_reported_ = true;
+        }
+        return;
+    }
+    save_failure_reported_ = false;
+}
+
+void App::NotifyFilesMoved() {
+    if (stopping_ || !host_) return;
+    SetTimer(host_, kSaveTimer, kSaveDelayMs, nullptr);
 }
 
 void App::RequestQuit() {
@@ -501,6 +524,7 @@ bool App::PostIconTask(std::function<void()> task) {
 void App::Shutdown() {
     if (stopping_) return;
     stopping_ = true;
+    if (host_) KillTimer(host_, kSaveTimer);
     Save();
     for (std::unique_ptr<GroupWindow>& group : groups_) {
         group->Destroy();
@@ -508,6 +532,26 @@ void App::Shutdown() {
     groups_.clear();
     RemoveTray();
     PostQuitMessage(0);
+}
+
+void App::BeginGroupDrag(GroupWindow&) {
+    drag_cards_.clear();
+    drag_cards_.reserve(groups_.size());
+    for (const std::unique_ptr<GroupWindow>& group : groups_) {
+        if (!group->hwnd() || !IsWindowVisible(group->hwnd())) continue;
+        DragCard entry;
+        entry.hwnd = group->hwnd();
+        entry.card = group->CardRect();
+        if (entry.card.right > entry.card.left && entry.card.bottom > entry.card.top) {
+            drag_cards_.push_back(entry);
+        }
+    }
+    drag_cards_valid_ = true;
+}
+
+void App::EndGroupDrag() {
+    drag_cards_valid_ = false;
+    drag_cards_.clear();
 }
 
 void App::NotifyGroupClosed(GroupWindow* group) {
@@ -545,6 +589,16 @@ LRESULT App::HandleHost(UINT message, WPARAM wparam, LPARAM lparam) {
 
     case kTrayRetryTimer:
         if (!stopping_) AddTray();
+        return 0;
+
+    case kSaveTimer:
+        if (host_) KillTimer(host_, kSaveTimer);
+        if (!stopping_) {
+            for (std::unique_ptr<GroupWindow>& group : groups_) {
+                group->PruneMissingItems();
+            }
+            Save();
+        }
         return 0;
 
     case kGroupClosedMessage: {

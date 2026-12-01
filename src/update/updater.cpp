@@ -366,6 +366,7 @@ void DownloadWorker(DownloadJob* job) {
         ok = file != INVALID_HANDLE_VALUE;
     }
 
+    std::vector<char> buffer;
     while (ok && !job->cancel) {
         DWORD available = 0;
         if (!WinHttpQueryDataAvailable(request, &available)) {
@@ -374,7 +375,7 @@ void DownloadWorker(DownloadJob* job) {
         }
         if (available == 0) break;
 
-        std::vector<char> buffer(available);
+        buffer.resize(available);
         DWORD read = 0;
         if (!WinHttpReadData(request, buffer.data(), available, &read)) {
             ok = false;

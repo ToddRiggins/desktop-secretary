@@ -335,7 +335,8 @@ void ShowSettingsDialog(HWND owner, App& app) {
     CheckDlgButton(dialog, kSnapCheck, app.snap_enabled() ? BST_CHECKED : BST_UNCHECKED);
     LayoutSettings(dialog, &state);
 
-    EnableWindow(owner, FALSE);
+    const bool owner_was_enabled = owner && IsWindowEnabled(owner);
+    if (owner_was_enabled) EnableWindow(owner, FALSE);
     ShowWindow(dialog, SW_SHOW);
     SetForegroundWindow(dialog);
     SetFocus(state.combo);
@@ -349,6 +350,8 @@ void ShowSettingsDialog(HWND owner, App& app) {
     }
     if (message.message == WM_QUIT) PostQuitMessage(static_cast<int>(message.wParam));
     if (IsWindow(dialog)) DestroyWindow(dialog);
-    EnableWindow(owner, TRUE);
-    SetForegroundWindow(owner);
+    if (owner_was_enabled && IsWindow(owner)) {
+        EnableWindow(owner, TRUE);
+        SetForegroundWindow(owner);
+    }
 }

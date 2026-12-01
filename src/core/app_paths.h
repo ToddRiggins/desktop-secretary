@@ -8,5 +8,6 @@
 bool IsDevelopmentBuild();
 const wchar_t* AppDisplayName();
 const wchar_t* StartupRunValue();
+std::wstring EnvironmentVariable(const wchar_t* name);
 std::wstring AppDataFolder();
 std::wstring LocalAppDataFolder();

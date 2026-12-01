@@ -37,6 +37,8 @@ public:
     bool PostIconTask(std::function<void()> task);
     void Save();
     void RequestQuit();
+    void BeginGroupDrag(GroupWindow& moving);
+    void EndGroupDrag();
     void NotifyGroupClosed(GroupWindow* group);
     POINT SnapGroupPosition(GroupWindow& moving, int left, int top) const;
     void AppendGroupsMenu(HMENU menu, HWND exclude) const;
@@ -68,6 +70,13 @@ private:
     bool snap_enabled_ = true;
     bool tray_added_ = false;
     bool stopping_ = false;
+    bool save_failure_reported_ = false;
+    struct DragCard {
+        HWND hwnd = nullptr;
+        RECT card{};
+    };
+    std::vector<DragCard> drag_cards_;
+    bool drag_cards_valid_ = false;
     Worker file_worker_;
     Worker icon_worker_;
 };

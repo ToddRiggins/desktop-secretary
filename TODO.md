@@ -39,23 +39,23 @@ Status key: `[ ]` open, `[x]` done, `[~]` in progress.
 - [x] Skip prerelease/draft releases or compare only the numeric release prefix.
 - [x] Fail a download on read/query errors even when `Content-Length` is absent.
 - [x] Route update-install exit through `Shutdown()` instead of `PostQuitMessage` directly.
-- [ ] Track Settings modality; do not blindly re-enable an owner that is still modal.
-- [ ] Fix `IEnumFORMATETC::Skip` return values.
-- [ ] Canonicalize duplicate-path checks; `SamePath` currently does ordinal-only comparison.
-- [ ] Validate `tab.folder` when loading roaming state; absolute `%LOCALAPPDATA%` paths can be stale on another machine.
-- [ ] Surface init/state-write failures instead of exiting silently.
+- [x] Track Settings modality; do not blindly re-enable an owner that is still modal.
+- [x] Fix `IEnumFORMATETC::Skip` return values.
+- [x] Canonicalize duplicate-path checks; `SamePath` currently does ordinal-only comparison.
+- [x] Validate `tab.folder` when loading roaming state; absolute `%LOCALAPPDATA%` paths can be stale on another machine.
+- [x] Surface init/state-write failures instead of exiting silently.
 
 ## Optimizations
 
-- [ ] Cache D2D brushes, gradient resources, and text layouts per render-target generation.
-- [ ] Remove the full WIC-to-DIB copy in `Render()`; render directly into the DIB/WIC surface.
-- [ ] Load item icons lazily and reuse one shell image list.
-- [ ] Avoid full prune/state writes after every drop; batch and debounce saves.
-- [ ] Cache group card rects during a drag instead of calling `GetWindowRect` for every group on every mouse move.
-- [ ] Reserve state text/vectors and reuse download buffers.
-- [ ] Share D2D/DWrite/WIC factories across groups.
-- [ ] Move `FileDataObject` path vectors instead of copying them.
-- [ ] Delete dead `DesktopPaths()`/`NameLess()` code and consolidate duplicated `Environment()` helpers.
+- [x] Cache D2D brushes, gradient resources, and text layouts per render-target generation.
+- [x] Remove the full WIC-to-DIB copy in `Render()`; render directly into the DIB/WIC surface.
+- [x] Load item icons lazily and reuse one shell image list.
+- [x] Avoid full prune/state writes after every drop; batch and debounce saves.
+- [x] Cache group card rects during a drag instead of calling `GetWindowRect` for every group on every mouse move.
+- [x] Reserve state text/vectors and reuse download buffers.
+- [x] Share D2D/DWrite/WIC factories across groups.
+- [x] Move `FileDataObject` path vectors instead of copying them.
+- [x] Delete dead `DesktopPaths()`/`NameLess()` code and consolidate duplicated `Environment()` helpers.
 
 ## Features
 

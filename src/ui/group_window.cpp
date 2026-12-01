@@ -7,7 +7,6 @@
 #include <objbase.h>
 #include <objidl.h>
 #include <shellapi.h>
-#include <wincodec.h>
 #include <windowsx.h>
 #include <wrl/client.h>
 
@@ -18,6 +17,7 @@
 #include <cstring>
 #include <cwchar>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "app.h"
@@ -227,9 +227,16 @@ bool EnsureDirectory(const std::wstring& folder) {
 }
 
 bool IsPathInsideFolder(const std::wstring& path, const std::wstring& folder) {
-    if (folder.empty() || path.size() <= folder.size()) return false;
-    if (_wcsnicmp(path.c_str(), folder.c_str(), folder.size()) != 0) return false;
-    const wchar_t next = path[folder.size()];
+    const std::wstring canonical_path = CanonicalPath(path);
+    const std::wstring canonical_folder = CanonicalPath(folder);
+    if (canonical_folder.empty() || canonical_path.size() <= canonical_folder.size()) {
+        return false;
+    }
+    if (_wcsnicmp(canonical_path.c_str(), canonical_folder.c_str(),
+                  canonical_folder.size()) != 0) {
+        return false;
+    }
+    const wchar_t next = canonical_path[canonical_folder.size()];
     return next == L'\\' || next == L'/';
 }
 
@@ -250,11 +257,16 @@ bool FolderHasEntries(const std::wstring& folder) {
     return any;
 }
 
+std::wstring GroupsRoot() {
+    const std::wstring local = LocalAppDataFolder();
+    return local.empty() ? std::wstring() : local + L"\\Groups";
+}
+
 std::wstring CreateTabFolder() {
-    std::wstring root = LocalAppDataFolder();
-    if (root.empty()) return {};
-    CreateDirectoryW(root.c_str(), nullptr);
-    root += L"\\Groups";
+    const std::wstring local = LocalAppDataFolder();
+    if (local.empty()) return {};
+    CreateDirectoryW(local.c_str(), nullptr);
+    const std::wstring root = local + L"\\Groups";
     CreateDirectoryW(root.c_str(), nullptr);
 
     GUID guid{};
@@ -285,16 +297,25 @@ struct MoveItemResult {
     bool moved = false;
 };
 
+IImageList* ShellImageList() {
+    static thread_local IImageList* images = nullptr;
+    static thread_local bool attempted = false;
+    if (!attempted) {
+        attempted = true;
+        SHGetImageList(SHIL_EXTRALARGE, __uuidof(IImageList),
+                       reinterpret_cast<void**>(&images));
+    }
+    return images;
+}
+
 IconBitmap LoadIconForPath(const std::wstring& path) {
     HICON handle = nullptr;
     SHFILEINFOW info{};
     if (SHGetFileInfoW(path.c_str(), 0, &info, sizeof(info), SHGFI_SYSICONINDEX)) {
-        IImageList* images = nullptr;
-        if (SUCCEEDED(SHGetImageList(SHIL_EXTRALARGE, __uuidof(IImageList),
-                                     reinterpret_cast<void**>(&images))) &&
-            images) {
-            if (FAILED(images->GetIcon(info.iIcon, ILD_TRANSPARENT, &handle))) handle = nullptr;
-            images->Release();
+        IImageList* images = ShellImageList();
+        if (images &&
+            FAILED(images->GetIcon(info.iIcon, ILD_TRANSPARENT, &handle))) {
+            handle = nullptr;
         }
     }
 
@@ -345,48 +366,76 @@ bool Contains(const RECT& rect, int x, int y) {
 
 }  // namespace
 
+struct GraphicsFactories {
+    Microsoft::WRL::ComPtr<ID2D1Factory> d2d;
+    Microsoft::WRL::ComPtr<IDWriteFactory> dwrite;
+    bool initialized = false;
+
+    bool Init() {
+        if (initialized) return true;
+        if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.GetAddressOf()))) {
+            return false;
+        }
+        if (FAILED(DWriteCreateFactory(
+                DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                reinterpret_cast<IUnknown**>(dwrite.GetAddressOf())))) {
+            return false;
+        }
+        initialized = true;
+        return true;
+    }
+};
+
+GraphicsFactories& SharedFactories() {
+    static GraphicsFactories factories;
+    return factories;
+}
+
 struct Renderer {
-    Microsoft::WRL::ComPtr<ID2D1Factory> d2d_factory;
-    Microsoft::WRL::ComPtr<IDWriteFactory> dwrite_factory;
-    Microsoft::WRL::ComPtr<IWICImagingFactory> wic_factory;
-    Microsoft::WRL::ComPtr<IWICBitmap> wic_bitmap;
     Microsoft::WRL::ComPtr<ID2D1RenderTarget> target;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> item_format;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> tab_format;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> empty_format;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> status_right_format;
+    Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> card_fill;
+    std::unordered_map<uint32_t, Microsoft::WRL::ComPtr<ID2D1SolidColorBrush>> brushes;
     HBITMAP dib = nullptr;
     HDC dib_dc = nullptr;
-    void* dib_bits = nullptr;
     UINT width = 0;
     UINT height = 0;
     UINT dpi = 0;
     unsigned long long generation = 0;
 
-    bool Init() {
-        if (!d2d_factory &&
-            FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,
-                                     d2d_factory.GetAddressOf()))) {
-            return false;
-        }
-        if (!dwrite_factory &&
-            FAILED(DWriteCreateFactory(
-                DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-                reinterpret_cast<IUnknown**>(dwrite_factory.GetAddressOf())))) {
-            return false;
-        }
-        if (!wic_factory &&
-            FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
-                                    IID_PPV_ARGS(wic_factory.GetAddressOf())))) {
-            return false;
-        }
+    static uint32_t ColorKey(const D2D1_COLOR_F& color) {
+        const auto channel = [](float value) {
+            return static_cast<uint32_t>(
+                std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f));
+        };
+        return (channel(color.a) << 24) | (channel(color.r) << 16) |
+               (channel(color.g) << 8) | channel(color.b);
+    }
 
-        const auto make_format = [this](float size, DWRITE_FONT_WEIGHT weight) {
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> Brush(const D2D1_COLOR_F& color) {
+        if (!target) return {};
+        const uint32_t key = ColorKey(color);
+        const auto found = brushes.find(key);
+        if (found != brushes.end()) return found->second;
+        Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
+        if (FAILED(target->CreateSolidColorBrush(color, brush.GetAddressOf()))) return {};
+        const auto inserted = brushes.emplace(key, std::move(brush));
+        return inserted.first->second;
+    }
+
+    bool Init() {
+        GraphicsFactories& factories = SharedFactories();
+        if (!factories.Init()) return false;
+
+        const auto make_format = [&factories](float size, DWRITE_FONT_WEIGHT weight) {
             Microsoft::WRL::ComPtr<IDWriteTextFormat> format;
-            dwrite_factory->CreateTextFormat(L"Segoe UI", nullptr, weight,
-                                             DWRITE_FONT_STYLE_NORMAL,
-                                             DWRITE_FONT_STRETCH_NORMAL, size, L"en-us",
-                                             &format);
+            factories.dwrite->CreateTextFormat(L"Segoe UI", nullptr, weight,
+                                               DWRITE_FONT_STYLE_NORMAL,
+                                               DWRITE_FONT_STRETCH_NORMAL, size, L"en-us",
+                                               &format);
             return format;
         };
 
@@ -398,7 +447,7 @@ struct Renderer {
                 item_format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
                 Microsoft::WRL::ComPtr<IDWriteInlineObject> sign;
                 if (SUCCEEDED(
-                        dwrite_factory->CreateEllipsisTrimmingSign(item_format.Get(), &sign))) {
+                        factories.dwrite->CreateEllipsisTrimmingSign(item_format.Get(), &sign))) {
                     DWRITE_TRIMMING trimming{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
                     item_format->SetTrimming(&trimming, sign.Get());
                 }
@@ -412,7 +461,7 @@ struct Renderer {
                 tab_format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
                 Microsoft::WRL::ComPtr<IDWriteInlineObject> sign;
                 if (SUCCEEDED(
-                        dwrite_factory->CreateEllipsisTrimmingSign(tab_format.Get(), &sign))) {
+                        factories.dwrite->CreateEllipsisTrimmingSign(tab_format.Get(), &sign))) {
                     DWRITE_TRIMMING trimming{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
                     tab_format->SetTrimming(&trimming, sign.Get());
                 }
@@ -437,8 +486,9 @@ struct Renderer {
     }
 
     void ReleaseTarget() {
+        brushes.clear();
+        card_fill.Reset();
         target.Reset();
-        wic_bitmap.Reset();
         if (dib_dc) {
             DeleteDC(dib_dc);
             dib_dc = nullptr;
@@ -447,7 +497,6 @@ struct Renderer {
             DeleteObject(dib);
             dib = nullptr;
         }
-        dib_bits = nullptr;
         width = 0;
         height = 0;
         dpi = 0;
@@ -772,7 +821,10 @@ void GroupWindow::RequestIcon(const std::wstring& path) {
 void GroupWindow::DestroyIcons() {
     ReleaseIconBitmaps();
     for (Tab& tab : tabs_) {
-        for (Item& item : tab.items) item.icon = IconBitmap{};
+        for (Item& item : tab.items) {
+            item.icon = IconBitmap{};
+            item.icon_requested = false;
+        }
     }
 }
 
@@ -784,6 +836,9 @@ void GroupWindow::ReleaseIconBitmaps() {
                 item.d2d_icon = nullptr;
             }
             item.icon_generation = 0;
+            item.text_layout.Reset();
+            item.text_layout_width = 0.0f;
+            item.text_layout_generation = 0;
         }
     }
 }
@@ -796,6 +851,10 @@ void GroupWindow::LoadItems() {
         Tab tab;
         tab.title = pending.title.empty() ? L"Tab" : pending.title;
         tab.folder = pending.folder;
+        if (!tab.folder.empty() && !IsPathInsideFolder(tab.folder, GroupsRoot())) {
+            tab.folder = CreateTabFolder();
+            needs_save_ = true;
+        }
         if (tab.folder.empty()) {
             tab.folder = CreateTabFolder();
             needs_save_ = true;
@@ -833,8 +892,8 @@ void GroupWindow::LoadItems() {
             Item item;
             item.path = path;
             item.name = FileNameOf(path);
+            item.icon_available = present;
             tab.items.push_back(std::move(item));
-            if (present) RequestIcon(path);
         }
         tabs_.push_back(std::move(tab));
     }
@@ -864,8 +923,8 @@ void GroupWindow::AddItemPathToTab(Tab& tab, const std::wstring& path) {
     Item item;
     item.path = path;
     item.name = FileNameOf(path);
+    item.icon_available = true;
     tab.items.push_back(std::move(item));
-    RequestIcon(path);
 }
 
 void GroupWindow::AddItemPath(const std::wstring& path) {
@@ -1212,26 +1271,6 @@ bool GroupWindow::EnsureTarget(int width, int height) {
     ReleaseIconBitmaps();
     renderer_->ReleaseTarget();
 
-    Microsoft::WRL::ComPtr<IWICBitmap> wic_bitmap;
-    if (FAILED(renderer_->wic_factory->CreateBitmap(
-            static_cast<UINT>(width), static_cast<UINT>(height),
-            GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnDemand, &wic_bitmap))) {
-        return false;
-    }
-
-    const D2D1_RENDER_TARGET_PROPERTIES properties = D2D1::RenderTargetProperties(
-        D2D1_RENDER_TARGET_TYPE_DEFAULT,
-        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
-        static_cast<float>(dpi_), static_cast<float>(dpi_));
-
-    Microsoft::WRL::ComPtr<ID2D1RenderTarget> target;
-    if (FAILED(renderer_->d2d_factory->CreateWicBitmapRenderTarget(wic_bitmap.Get(), properties,
-                                                                   &target))) {
-        return false;
-    }
-    target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-
     BITMAPINFO dib_info{};
     dib_info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     dib_info.bmiHeader.biWidth = width;
@@ -1253,11 +1292,31 @@ bool GroupWindow::EnsureTarget(int width, int height) {
     }
     SelectObject(dib_dc, dib);
 
-    renderer_->wic_bitmap = wic_bitmap;
-    renderer_->target = target;
+    const D2D1_RENDER_TARGET_PROPERTIES properties = D2D1::RenderTargetProperties(
+        D2D1_RENDER_TARGET_TYPE_DEFAULT,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+        static_cast<float>(dpi_), static_cast<float>(dpi_));
+
+    Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> dc_target;
+    if (FAILED(SharedFactories().d2d->CreateDCRenderTarget(&properties,
+                                                           dc_target.GetAddressOf()))) {
+        DeleteDC(dib_dc);
+        DeleteObject(dib);
+        return false;
+    }
+
+    const RECT target_rect{0, 0, width, height};
+    if (FAILED(dc_target->BindDC(dib_dc, &target_rect))) {
+        DeleteDC(dib_dc);
+        DeleteObject(dib);
+        return false;
+    }
+    dc_target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    dc_target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+
+    renderer_->target = dc_target;
     renderer_->dib = dib;
     renderer_->dib_dc = dib_dc;
-    renderer_->dib_bits = bits;
     renderer_->width = static_cast<UINT>(width);
     renderer_->height = static_cast<UINT>(height);
     renderer_->dpi = dpi_;
@@ -1283,11 +1342,7 @@ void GroupWindow::Render() {
     target->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
     target->SetTransform(D2D1::Matrix3x2F::Scale(user_scale_, user_scale_));
 
-    const auto solid = [target](D2D1_COLOR_F color) {
-        Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
-        target->CreateSolidColorBrush(color, &brush);
-        return brush;
-    };
+    const auto solid = [this](D2D1_COLOR_F color) { return renderer_->Brush(color); };
     const auto rounded = [](const D2D1_RECT_F& rect, float radius) {
         return D2D1::RoundedRect(rect, radius, radius);
     };
@@ -1308,22 +1363,27 @@ void GroupWindow::Render() {
         }
     }
 
-    D2D1_GRADIENT_STOP stops[2];
-    stops[0].position = 0.0f;
-    stops[0].color = Color(28, 30, 34, 176);
-    stops[1].position = 1.0f;
-    stops[1].color = Color(17, 18, 21, 204);
-    Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> stop_collection;
-    target->CreateGradientStopCollection(stops, 2, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP,
-                                         &stop_collection);
-    Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> card_fill;
-    if (stop_collection) {
-        target->CreateLinearGradientBrush(
-            D2D1::LinearGradientBrushProperties(
-                D2D1::Point2F(card.left, card.top), D2D1::Point2F(card.left, card.bottom)),
-            stop_collection.Get(), &card_fill);
+    if (!renderer_->card_fill) {
+        D2D1_GRADIENT_STOP stops[2];
+        stops[0].position = 0.0f;
+        stops[0].color = Color(28, 30, 34, 176);
+        stops[1].position = 1.0f;
+        stops[1].color = Color(17, 18, 21, 204);
+        Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> stop_collection;
+        target->CreateGradientStopCollection(stops, 2, D2D1_GAMMA_2_2,
+                                             D2D1_EXTEND_MODE_CLAMP,
+                                             stop_collection.GetAddressOf());
+        if (stop_collection) {
+            target->CreateLinearGradientBrush(
+                D2D1::LinearGradientBrushProperties(
+                    D2D1::Point2F(card.left, card.top),
+                    D2D1::Point2F(card.left, card.bottom)),
+                stop_collection.Get(), renderer_->card_fill.GetAddressOf());
+        }
     }
-    if (card_fill) target->FillRoundedRectangle(rounded(card, kRadius), card_fill.Get());
+    if (renderer_->card_fill) {
+        target->FillRoundedRectangle(rounded(card, kRadius), renderer_->card_fill.Get());
+    }
 
     auto border = solid(Color(255, 255, 255, 34));
     if (border) target->DrawRoundedRectangle(rounded(card, kRadius), border.Get(), 1.0f);
@@ -1535,6 +1595,11 @@ void GroupWindow::Render() {
                 }
             }
 
+            if (item.icon_available && item.icon.width == 0 && !item.icon_requested) {
+                item.icon_requested = true;
+                RequestIcon(item.path);
+            }
+
             if (item.icon.width > 0 && !item.icon.pixels.empty()) {
                 if (!item.d2d_icon || item.icon_generation != renderer_->generation) {
                     if (item.d2d_icon) {
@@ -1563,13 +1628,25 @@ void GroupWindow::Render() {
                 }
             }
 
-            if (text_brush && renderer_->item_format) {
-                target->DrawText(
-                    item.name.c_str(), static_cast<UINT32>(item.name.size()),
-                    renderer_->item_format.Get(),
-                    D2D1::RectF(cell_x + 2, cell_y + 58, cell_x + cell_width - 2,
-                                cell_y + 92),
-                    text_brush.Get());
+            const float layout_width = std::max(0.0f, cell_width - 4.0f);
+            if (!item.text_layout || item.text_layout_width != layout_width ||
+                item.text_layout_generation != renderer_->generation) {
+                item.text_layout.Reset();
+                item.text_layout_width = layout_width;
+                item.text_layout_generation = renderer_->generation;
+                if (renderer_->item_format) {
+                    Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
+                    if (SUCCEEDED(SharedFactories().dwrite->CreateTextLayout(
+                            item.name.c_str(), static_cast<UINT32>(item.name.size()),
+                            renderer_->item_format.Get(), layout_width, 34.0f,
+                            layout.GetAddressOf()))) {
+                        item.text_layout = std::move(layout);
+                    }
+                }
+            }
+            if (text_brush && item.text_layout) {
+                target->DrawTextLayout(D2D1::Point2F(cell_x + 2, cell_y + 58),
+                                       item.text_layout.Get(), text_brush.Get());
             }
         }
     }
@@ -1617,7 +1694,7 @@ void GroupWindow::Render() {
     if (status_brush) {
         Microsoft::WRL::ComPtr<ID2D1PathGeometry> status_geometry;
         Microsoft::WRL::ComPtr<ID2D1GeometrySink> sink;
-        if (SUCCEEDED(renderer_->d2d_factory->CreatePathGeometry(&status_geometry)) &&
+        if (SUCCEEDED(SharedFactories().d2d->CreatePathGeometry(&status_geometry)) &&
             SUCCEEDED(status_geometry->Open(&sink))) {
             const float left = card.left;
             const float right = card.right;
@@ -1668,26 +1745,6 @@ void GroupWindow::Render() {
         return;
     }
     if (FAILED(draw_result)) return;
-
-    Microsoft::WRL::ComPtr<IWICBitmapLock> lock;
-    WICRect lock_rect{0, 0, static_cast<INT>(renderer_->width),
-                      static_cast<INT>(renderer_->height)};
-    if (FAILED(renderer_->wic_bitmap->Lock(&lock_rect, WICBitmapLockRead, &lock))) return;
-
-    UINT stride = 0;
-    UINT buffer_size = 0;
-    BYTE* data = nullptr;
-    if (FAILED(lock->GetStride(&stride)) ||
-        FAILED(lock->GetDataPointer(&buffer_size, &data))) {
-        return;
-    }
-
-    auto* destination = static_cast<uint8_t*>(renderer_->dib_bits);
-    const UINT row_bytes = renderer_->width * 4;
-    for (UINT y = 0; y < renderer_->height; ++y) {
-        memcpy(destination + static_cast<size_t>(y) * row_bytes,
-               data + static_cast<size_t>(y) * stride, row_bytes);
-    }
 
     RECT window_rect{};
     GetWindowRect(hwnd_, &window_rect);
@@ -2062,6 +2119,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             Render();
         } else {
             dragging_ = true;
+            app_.BeginGroupDrag(*this);
             SetCapture(hwnd_);
             GetCursorPos(&drag_cursor_);
             GetWindowRect(hwnd_, &drag_window_);
@@ -2188,6 +2246,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             return 0;
         }
         if (dragging_) {
+            app_.EndGroupDrag();
             dragging_ = false;
             ReleaseCapture();
             app_.Save();
@@ -2204,6 +2263,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             dragging_scroll_ = false;
         }
         if (dragging_) {
+            app_.EndGroupDrag();
             dragging_ = false;
             app_.Save();
         }
@@ -2252,6 +2312,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return 0;
 
     case WM_DPICHANGED: {
+        if (dragging_) app_.EndGroupDrag();
         const UINT new_dpi = HIWORD(wparam);
         if (new_dpi != 0) dpi_ = new_dpi;
 
@@ -2335,6 +2396,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         for (Tab& tab : tabs_) {
             for (Item& item : tab.items) {
                 if (!SamePath(item.path, result->path)) continue;
+                item.icon_requested = true;
                 if (item.d2d_icon) {
                     item.d2d_icon->Release();
                     item.d2d_icon = nullptr;
@@ -2440,6 +2502,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return 0;
 
     case WM_DESTROY:
+        if (dragging_) app_.EndGroupDrag();
         if (drop_) {
             RevokeDragDrop(hwnd_);
             drop_->Release();

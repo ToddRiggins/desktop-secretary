@@ -4,9 +4,7 @@
 
 #include <string>
 
-namespace {
-
-std::wstring Environment(const wchar_t* name) {
+std::wstring EnvironmentVariable(const wchar_t* name) {
     const DWORD size = GetEnvironmentVariableW(name, nullptr, 0);
     if (size == 0) return {};
     std::wstring value(size, L'\0');
@@ -15,6 +13,8 @@ std::wstring Environment(const wchar_t* name) {
     value.resize(written);
     return value;
 }
+
+namespace {
 
 std::wstring ExecutableDirectory() {
     wchar_t path[MAX_PATH] = {};
@@ -35,7 +35,7 @@ bool DetectDevelopmentBuild() {
     const std::wstring directory = ExecutableDirectory();
     if (directory.empty()) return true;
 
-    const std::wstring local = Environment(L"LOCALAPPDATA");
+    const std::wstring local = EnvironmentVariable(L"LOCALAPPDATA");
     if (!local.empty()) {
         const std::wstring installed = local + L"\\Programs\\Desktop Secretary";
         if (StartsWithIgnoreCase(directory, installed)) return false;
@@ -62,14 +62,14 @@ const wchar_t* StartupRunValue() {
 }
 
 std::wstring AppDataFolder() {
-    const std::wstring appdata = Environment(L"APPDATA");
+    const std::wstring appdata = EnvironmentVariable(L"APPDATA");
     if (appdata.empty()) return {};
     return appdata + L"\\" + (IsDevelopmentBuild() ? L"Desktop Secretary Dev"
                                                    : L"Desktop Secretary");
 }
 
 std::wstring LocalAppDataFolder() {
-    const std::wstring local = Environment(L"LOCALAPPDATA");
+    const std::wstring local = EnvironmentVariable(L"LOCALAPPDATA");
     if (local.empty()) return {};
     return local + L"\\" + (IsDevelopmentBuild() ? L"Desktop Secretary Dev"
                                                  : L"Desktop Secretary");

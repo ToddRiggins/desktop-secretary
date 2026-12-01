@@ -28,4 +28,4 @@ struct AppState {
 
 std::wstring StateFilePath();
 AppState LoadState();
-void SaveState(const AppState& state);
+bool SaveState(const AppState& state);

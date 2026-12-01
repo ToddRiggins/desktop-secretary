@@ -23,6 +23,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     InitCommonControlsEx(&common_controls);
 
     if (FAILED(OleInitialize(nullptr))) {
+        MessageBoxW(nullptr,
+                    L"Desktop Secretary could not initialize COM and cannot start.",
+                    L"Desktop Secretary", MB_OK | MB_ICONERROR);
         if (mutex) CloseHandle(mutex);
         return 1;
     }
@@ -30,7 +33,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     int result = 1;
     {
         App app(instance);
-        if (app.Init()) result = app.Run();
+        if (app.Init()) {
+            result = app.Run();
+        } else {
+            MessageBoxW(nullptr,
+                        L"Desktop Secretary could not start. Check that its app data folder "
+                        L"is accessible.",
+                        L"Desktop Secretary", MB_OK | MB_ICONERROR);
+        }
     }
 
     OleUninitialize();

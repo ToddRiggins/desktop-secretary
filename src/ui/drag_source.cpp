@@ -59,9 +59,10 @@ public:
     }
 
     STDMETHODIMP Skip(ULONG count) override {
+        if (count == 0) return S_OK;
         if (index_ != 0) return S_FALSE;
-        if (count > 0) index_ = 1;
-        return count > 0 ? S_OK : S_FALSE;
+        index_ = 1;
+        return count == 1 ? S_OK : S_FALSE;
     }
 
     STDMETHODIMP Reset() override {
@@ -217,10 +218,10 @@ private:
 
 }  // namespace
 
-DWORD DoFileDragDrop(HWND, const std::vector<std::wstring>& paths) {
+DWORD DoFileDragDrop(HWND, std::vector<std::wstring> paths) {
     if (paths.empty()) return DROPEFFECT_NONE;
 
-    auto* data = new FileDataObject(paths);
+    auto* data = new FileDataObject(std::move(paths));
     auto* source = new FileDropSource();
     DWORD effect = DROPEFFECT_NONE;
     const HRESULT result = DoDragDrop(data, source,

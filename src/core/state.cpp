@@ -15,16 +15,6 @@ namespace {
 
 constexpr wchar_t kFileName[] = L"state.ini";
 
-std::wstring Environment(const wchar_t* name) {
-    const DWORD size = GetEnvironmentVariableW(name, nullptr, 0);
-    if (size == 0) return {};
-    std::wstring value(size, L'\0');
-    const DWORD written = GetEnvironmentVariableW(name, value.data(), size);
-    if (written == 0 || written >= size) return {};
-    value.resize(written);
-    return value;
-}
-
 std::wstring StateFolder() {
     std::wstring folder = AppDataFolder();
     if (folder.empty()) return {};
@@ -186,11 +176,29 @@ AppState LoadState() {
     return state;
 }
 
-void SaveState(const AppState& state) {
+bool SaveState(const AppState& state) {
     const std::wstring path = StateFilePath();
-    if (path.empty()) return;
+    if (path.empty()) return false;
 
-    std::wstring text = L"v3\r\n";
+    size_t reserve = 64;
+    for (const GroupState& group : state.groups) {
+        reserve += group.title.size() + 64;
+        for (const TabState& tab : group.tabs) {
+            reserve += tab.title.size() + tab.folder.size() + 16;
+            for (const std::wstring& item : tab.paths) reserve += item.size() + 1;
+        }
+    }
+    for (const GroupState& group : state.closed_groups) {
+        reserve += group.title.size() + 64;
+        for (const TabState& tab : group.tabs) {
+            reserve += tab.title.size() + tab.folder.size() + 16;
+            for (const std::wstring& item : tab.paths) reserve += item.size() + 1;
+        }
+    }
+
+    std::wstring text;
+    text.reserve(reserve);
+    text = L"v3\r\n";
     wchar_t line[64];
     swprintf_s(line, L"scale=%.2f\r\n", std::clamp(state.scale, 0.8f, 1.5f));
     text += line;
@@ -245,7 +253,7 @@ void SaveState(const AppState& state) {
     const std::wstring temp = path + L".tmp";
     HANDLE file = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                               FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return;
+    if (file == INVALID_HANDLE_VALUE) return false;
 
     const WORD bom = 0xFEFF;
     DWORD written = 0;
@@ -263,5 +271,7 @@ void SaveState(const AppState& state) {
         !MoveFileExW(temp.c_str(), path.c_str(),
                      MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         DeleteFileW(temp.c_str());
+        return false;
     }
+    return true;
 }
