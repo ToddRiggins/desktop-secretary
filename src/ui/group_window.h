@@ -27,6 +27,7 @@ public:
 
     bool Create(HINSTANCE instance);
     void Show(bool activate = false);
+    void EnsureVisible();
     void Destroy();
     HWND hwnd() const { return hwnd_; }
     std::wstring display_name() const;
@@ -76,7 +77,6 @@ private:
 
     void Render();
     void Layout();
-    void EnsureVisible();
     int HitItem(int x, int y) const;
     void OpenItem(int index) const;
     void CopyItemPath(int index) const;

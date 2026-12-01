@@ -531,6 +531,12 @@ LRESULT App::HandleHost(UINT message, WPARAM wparam, LPARAM lparam) {
         if (wparam) Shutdown();
         return 0;
 
+    case WM_DISPLAYCHANGE:
+        for (const std::unique_ptr<GroupWindow>& group : groups_) {
+            if (group->hwnd()) group->EnsureVisible();
+        }
+        return 0;
+
     case kUpdateAvailableMessage: {
         auto* info = reinterpret_cast<UpdateInfo*>(lparam);
         if (info) {

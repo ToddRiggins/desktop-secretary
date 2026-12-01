@@ -632,6 +632,7 @@ void GroupWindow::Show(bool activate) {
     if (!hwnd_) return;
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
     SetWindowPos(hwnd_, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    EnsureVisible();
     if (activate) SetForegroundWindow(hwnd_);
 }
 
@@ -960,31 +961,45 @@ void GroupWindow::Layout() {
 
 void GroupWindow::EnsureVisible() {
     if (!hwnd_) return;
-    RECT rect{};
-    GetWindowRect(hwnd_, &rect);
+    RECT window{};
+    if (!GetWindowRect(hwnd_, &window)) return;
+
+    const int pad = S(kShadow);
+    const RECT card{window.left + pad, window.top + pad, window.right - pad,
+                    window.bottom - pad};
     MONITORINFO monitor{};
     monitor.cbSize = sizeof(monitor);
-    if (!GetMonitorInfoW(MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST), &monitor)) return;
+    if (!GetMonitorInfoW(MonitorFromRect(&card, MONITOR_DEFAULTTONEAREST), &monitor)) return;
 
     const RECT& work = monitor.rcWork;
-    const int width = rect.right - rect.left;
-    const int height = rect.bottom - rect.top;
-    int x = rect.left;
-    int y = rect.top;
+    const int card_width = card.right - card.left;
+    const int card_height = card.bottom - card.top;
+    int x = window.left;
+    int y = window.top;
 
-    const bool visible = rect.left < work.right && rect.right > work.left &&
-                         rect.top < work.bottom && rect.bottom > work.top;
+    const bool visible = card.left < work.right && card.right > work.left &&
+                         card.top < work.bottom && card.bottom > work.top;
     if (!visible) {
-        x = work.right - width - 48;
-        y = work.top + 80;
+        x = work.right - card_width - 48 - pad;
+        y = work.top + 80 - pad;
     }
-    if (x + width > work.right) x = work.right - width - 8;
-    if (y + height > work.bottom) y = work.bottom - height - 8;
-    if (x < work.left + 8) x = work.left + 8;
-    if (y < work.top + 8) y = work.top + 8;
 
-    if (x != rect.left || y != rect.top) {
-        SetWindowPos(hwnd_, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    int card_left = x + pad;
+    int card_top = y + pad;
+    if (card_left + card_width > work.right - 8) {
+        x = work.right - 8 - card_width - pad;
+        card_left = x + pad;
+    }
+    if (card_top + card_height > work.bottom - 8) {
+        y = work.bottom - 8 - card_height - pad;
+        card_top = y + pad;
+    }
+    if (card_left < work.left + 8) x = work.left + 8 - pad;
+    if (card_top < work.top + 8) y = work.top + 8 - pad;
+
+    if (x != window.left || y != window.top) {
+        SetWindowPos(hwnd_, nullptr, x, y, 0, 0,
+                     SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         Render();
     }
 }
