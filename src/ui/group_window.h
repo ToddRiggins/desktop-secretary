@@ -44,6 +44,17 @@ private:
         RECT hit{};
     };
 
+    struct Tab {
+        std::wstring title;
+        std::vector<Item> items;
+        int start_row = 0;
+    };
+
+    std::vector<Item>& Items() { return tabs_[active_tab_].items; }
+    const std::vector<Item>& Items() const { return tabs_[active_tab_].items; }
+    Tab& ActiveTab() { return tabs_[active_tab_]; }
+    const Tab& ActiveTab() const { return tabs_[active_tab_]; }
+
     static LRESULT CALLBACK Proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
     LRESULT Handle(UINT message, WPARAM wparam, LPARAM lparam);
 
@@ -65,9 +76,15 @@ private:
     void CopyItemPath(int index) const;
     void RevealItem(int index) const;
     void ShowMenu(POINT screen);
-    void Rename();
+    void ShowTabMenu(POINT screen, int index);
+    void AddTab();
+    void RenameTab(int index);
+    void CloseTab(int index);
+    void SwitchTab(int index);
     void ScrollBy(int rows);
     int MaxStartRow() const;
+    int HitTab(int x, int y) const;
+    bool HitAddTab(int x, int y) const;
     float TotalScale() const;
     int S(int value) const;
 
@@ -76,15 +93,20 @@ private:
     DropTarget* drop_ = nullptr;
     std::unique_ptr<Renderer> renderer_;
     std::wstring title_;
-    std::vector<Item> items_;
-    std::vector<std::wstring> pending_paths_;
+    std::vector<Tab> tabs_;
+    std::vector<TabState> pending_tabs_;
+    int initial_active_tab_ = 0;
+    int active_tab_ = 0;
     float user_scale_ = 1.0f;
     UINT dpi_ = 96;
     int initial_x_ = 120;
     int initial_y_ = 120;
     int selected_ = -1;
     int hovered_ = -1;
-    int start_row_ = 0;
+    int hovered_tab_ = -1;
+    bool hovered_add_ = false;
+    std::vector<RECT> tab_hits_;
+    RECT add_tab_hit_{};
     RECT scrollbar_track_{};
     RECT scrollbar_thumb_{};
     bool dragging_scroll_ = false;

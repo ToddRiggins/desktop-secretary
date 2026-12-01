@@ -31,7 +31,10 @@ constexpr int kShadow = 28;
 constexpr int kCardW = 520;
 constexpr int kCardH = 420;
 constexpr int kRadius = 24;
-constexpr int kHeaderH = 56;
+constexpr int kHeaderH = 42;
+constexpr int kTabHeight = 26;
+constexpr int kTabGap = 6;
+constexpr int kPlusSize = 26;
 constexpr int kStatusH = 32;
 constexpr int kCols = 4;
 constexpr int kVisibleRows = 3;
@@ -48,7 +51,10 @@ constexpr UINT kMenuRemove = 4;
 constexpr UINT kMenuNewGroup = 5;
 constexpr UINT kMenuCloseGroup = 6;
 constexpr UINT kMenuExit = 7;
-constexpr UINT kMenuRenameGroup = 8;
+constexpr UINT kMenuNewTab = 9;
+constexpr UINT kTabRename = 200;
+constexpr UINT kTabNew = 201;
+constexpr UINT kTabClose = 202;
 constexpr UINT kMenuFontFirst = 100;
 
 constexpr float kFontScales[] = {0.9f, 1.0f, 1.15f, 1.3f};
@@ -173,9 +179,8 @@ struct Renderer {
     Microsoft::WRL::ComPtr<IWICImagingFactory> wic_factory;
     Microsoft::WRL::ComPtr<IWICBitmap> wic_bitmap;
     Microsoft::WRL::ComPtr<ID2D1RenderTarget> target;
-    Microsoft::WRL::ComPtr<IDWriteTextFormat> title_format;
-    Microsoft::WRL::ComPtr<IDWriteTextFormat> count_format;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> item_format;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> tab_format;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> empty_format;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> status_left_format;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> status_right_format;
@@ -214,20 +219,6 @@ struct Renderer {
             return format;
         };
 
-        if (!title_format) {
-            title_format = make_format(17.0f, DWRITE_FONT_WEIGHT_BOLD);
-            if (title_format) {
-                title_format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
-                title_format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            }
-        }
-        if (!count_format) {
-            count_format = make_format(12.0f, DWRITE_FONT_WEIGHT_NORMAL);
-            if (count_format) {
-                count_format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
-                count_format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            }
-        }
         if (!item_format) {
             item_format = make_format(11.5f, DWRITE_FONT_WEIGHT_NORMAL);
             if (item_format) {
@@ -239,6 +230,20 @@ struct Renderer {
                         dwrite_factory->CreateEllipsisTrimmingSign(item_format.Get(), &sign))) {
                     DWRITE_TRIMMING trimming{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
                     item_format->SetTrimming(&trimming, sign.Get());
+                }
+            }
+        }
+        if (!tab_format) {
+            tab_format = make_format(11.5f, DWRITE_FONT_WEIGHT_NORMAL);
+            if (tab_format) {
+                tab_format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                tab_format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                tab_format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+                Microsoft::WRL::ComPtr<IDWriteInlineObject> sign;
+                if (SUCCEEDED(
+                        dwrite_factory->CreateEllipsisTrimmingSign(tab_format.Get(), &sign))) {
+                    DWRITE_TRIMMING trimming{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+                    tab_format->SetTrimming(&trimming, sign.Get());
                 }
             }
         }
@@ -264,8 +269,8 @@ struct Renderer {
             }
         }
 
-        return title_format && count_format && item_format && empty_format &&
-               status_left_format && status_right_format;
+        return item_format && tab_format && empty_format && status_left_format &&
+               status_right_format;
     }
 
     void ReleaseTarget() {
@@ -354,7 +359,7 @@ LRESULT CALLBACK RenameProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
     return DefWindowProcW(window, message, wparam, lparam);
 }
 
-bool PromptRename(HWND owner, std::wstring& name) {
+bool PromptText(HWND owner, const wchar_t* caption, std::wstring& name) {
     static ATOM atom = 0;
     if (atom == 0) {
         WNDCLASSEXW window_class{};
@@ -389,7 +394,7 @@ bool PromptRename(HWND owner, std::wstring& name) {
     const int x = owner_rect.left + ((owner_rect.right - owner_rect.left) - width) / 2;
     const int y = owner_rect.top + ((owner_rect.bottom - owner_rect.top) - height) / 2;
 
-    HWND dialog = CreateWindowExW(WS_EX_DLGMODALFRAME, kRenameClass, L"Rename group", style, x, y,
+    HWND dialog = CreateWindowExW(WS_EX_DLGMODALFRAME, kRenameClass, caption, style, x, y,
                                   width, height, owner, nullptr, GetModuleHandleW(nullptr),
                                   &state);
     if (!dialog) return false;
@@ -454,7 +459,8 @@ GroupWindow::GroupWindow(App& app, GroupState state)
     : app_(app),
       renderer_(std::make_unique<Renderer>()),
       title_(std::move(state.title)),
-      pending_paths_(std::move(state.paths)),
+      pending_tabs_(std::move(state.tabs)),
+      initial_active_tab_(state.active_tab),
       user_scale_(app.user_scale()),
       initial_x_(state.x),
       initial_y_(state.y) {}
@@ -518,13 +524,26 @@ void GroupWindow::Destroy() {
 void GroupWindow::Capture(GroupState& state) const {
     state = GroupState{};
     state.title = title_;
+    state.active_tab = active_tab_;
     RECT rect{};
     if (hwnd_ && GetWindowRect(hwnd_, &rect)) {
         state.x = rect.left;
         state.y = rect.top;
     }
-    state.paths.reserve(items_.size());
-    for (const Item& item : items_) state.paths.push_back(item.path);
+    state.tabs.reserve(tabs_.size());
+    for (const Tab& tab : tabs_) {
+        TabState tab_state;
+        tab_state.title = tab.title;
+        tab_state.paths.reserve(tab.items.size());
+        for (const Item& item : tab.items) tab_state.paths.push_back(item.path);
+        state.tabs.push_back(std::move(tab_state));
+    }
+    if (state.tabs.empty()) {
+        TabState tab_state;
+        tab_state.title = title_.empty() ? L"Desktop" : title_;
+        state.tabs.push_back(std::move(tab_state));
+        state.active_tab = 0;
+    }
 }
 
 float GroupWindow::TotalScale() const {
@@ -564,65 +583,83 @@ IconBitmap GroupWindow::LoadItemIcon(const std::wstring& path) const {
 
 void GroupWindow::DestroyIcons() {
     ReleaseIconBitmaps();
-    for (Item& item : items_) item.icon = IconBitmap{};
+    for (Tab& tab : tabs_) {
+        for (Item& item : tab.items) item.icon = IconBitmap{};
+    }
 }
 
 void GroupWindow::ReleaseIconBitmaps() {
-    for (Item& item : items_) {
-        if (item.d2d_icon) {
-            item.d2d_icon->Release();
-            item.d2d_icon = nullptr;
+    for (Tab& tab : tabs_) {
+        for (Item& item : tab.items) {
+            if (item.d2d_icon) {
+                item.d2d_icon->Release();
+                item.d2d_icon = nullptr;
+            }
+            item.icon_generation = 0;
         }
-        item.icon_generation = 0;
     }
 }
 
 void GroupWindow::LoadItems() {
     DestroyIcons();
-    items_.clear();
-    for (const std::wstring& path : pending_paths_) {
-        if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+    tabs_.clear();
+    for (const TabState& pending : pending_tabs_) {
+        Tab tab;
+        tab.title = pending.title.empty() ? L"Tab" : pending.title;
+        for (const std::wstring& path : pending.paths) {
+            if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
 
-        bool duplicate = false;
-        for (const Item& item : items_) {
-            if (SamePath(item.path, path)) {
-                duplicate = true;
-                break;
+            bool duplicate = false;
+            for (const Item& item : tab.items) {
+                if (SamePath(item.path, path)) {
+                    duplicate = true;
+                    break;
+                }
             }
-        }
-        if (duplicate) continue;
+            if (duplicate) continue;
 
-        Item item;
-        item.path = path;
-        item.name = FileNameOf(path);
-        item.icon = LoadItemIcon(path);
-        items_.push_back(std::move(item));
+            Item item;
+            item.path = path;
+            item.name = FileNameOf(path);
+            item.icon = LoadItemIcon(path);
+            tab.items.push_back(std::move(item));
+        }
+        tabs_.push_back(std::move(tab));
     }
-    pending_paths_.clear();
+    pending_tabs_.clear();
+
+    if (tabs_.empty()) {
+        Tab tab;
+        tab.title = L"Desktop";
+        tabs_.push_back(std::move(tab));
+    }
+    active_tab_ = std::clamp(initial_active_tab_, 0, static_cast<int>(tabs_.size()) - 1);
     selected_ = -1;
     hovered_ = -1;
-    start_row_ = 0;
+    hovered_tab_ = -1;
+    hovered_add_ = false;
 }
 
 void GroupWindow::AddPaths(const std::vector<std::wstring>& paths) {
+    std::vector<Item>& items = Items();
     bool added = false;
     for (const std::wstring& path : paths) {
         if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
 
-        bool duplicate = false;
-        for (const Item& item : items_) {
+        bool redundant = false;
+        for (const Item& item : items) {
             if (SamePath(item.path, path)) {
-                duplicate = true;
+                redundant = true;
                 break;
             }
         }
-        if (duplicate) continue;
+        if (redundant) continue;
 
         Item item;
         item.path = path;
         item.name = FileNameOf(path);
         item.icon = LoadItemIcon(path);
-        items_.push_back(std::move(item));
+        items.push_back(std::move(item));
         added = true;
     }
     if (!added) return;
@@ -637,9 +674,10 @@ void GroupWindow::OnPathsDropped(const std::vector<std::wstring>& paths) {
 }
 
 void GroupWindow::RemoveItem(int index) {
-    if (index < 0 || index >= static_cast<int>(items_.size())) return;
-    if (items_[index].d2d_icon) items_[index].d2d_icon->Release();
-    items_.erase(items_.begin() + index);
+    std::vector<Item>& items = Items();
+    if (index < 0 || index >= static_cast<int>(items.size())) return;
+    if (items[index].d2d_icon) items[index].d2d_icon->Release();
+    items.erase(items.begin() + index);
     selected_ = -1;
     hovered_ = -1;
     app_.Save();
@@ -686,8 +724,9 @@ void GroupWindow::EnsureVisible() {
 }
 
 int GroupWindow::HitItem(int x, int y) const {
-    for (int i = 0; i < static_cast<int>(items_.size()); ++i) {
-        const RECT& rect = items_[i].hit;
+    const std::vector<Item>& items = Items();
+    for (int i = 0; i < static_cast<int>(items.size()); ++i) {
+        const RECT& rect = items[i].hit;
         if (rect.right > rect.left && x >= rect.left && x < rect.right && y >= rect.top &&
             y < rect.bottom) {
             return i;
@@ -697,13 +736,15 @@ int GroupWindow::HitItem(int x, int y) const {
 }
 
 void GroupWindow::OpenItem(int index) const {
-    if (index < 0 || index >= static_cast<int>(items_.size())) return;
-    ShellExecuteW(hwnd_, L"open", items_[index].path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    const std::vector<Item>& items = Items();
+    if (index < 0 || index >= static_cast<int>(items.size())) return;
+    ShellExecuteW(hwnd_, L"open", items[index].path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
 void GroupWindow::CopyItemPath(int index) const {
-    if (index < 0 || index >= static_cast<int>(items_.size())) return;
-    const std::wstring& path = items_[index].path;
+    const std::vector<Item>& items = Items();
+    if (index < 0 || index >= static_cast<int>(items.size())) return;
+    const std::wstring& path = items[index].path;
     if (!OpenClipboard(hwnd_)) return;
     EmptyClipboard();
     const size_t bytes = (path.size() + 1) * sizeof(wchar_t);
@@ -718,21 +759,23 @@ void GroupWindow::CopyItemPath(int index) const {
 }
 
 void GroupWindow::RevealItem(int index) const {
-    if (index < 0 || index >= static_cast<int>(items_.size())) return;
-    const std::wstring arguments = L"/select,\"" + items_[index].path + L"\"";
+    const std::vector<Item>& items = Items();
+    if (index < 0 || index >= static_cast<int>(items.size())) return;
+    const std::wstring arguments = L"/select,\"" + items[index].path + L"\"";
     ShellExecuteW(hwnd_, L"open", L"explorer.exe", arguments.c_str(), nullptr, SW_SHOWNORMAL);
 }
 
 int GroupWindow::MaxStartRow() const {
-    const int total_rows = (static_cast<int>(items_.size()) + kCols - 1) / kCols;
+    const int total_rows = (static_cast<int>(Items().size()) + kCols - 1) / kCols;
     return std::max(0, total_rows - kVisibleRows);
 }
 
 void GroupWindow::ScrollBy(int rows) {
     const int max_start = MaxStartRow();
-    const int next = std::clamp(start_row_ + rows, 0, max_start);
-    if (next == start_row_) return;
-    start_row_ = next;
+    int& start_row = ActiveTab().start_row;
+    const int next = std::clamp(start_row + rows, 0, max_start);
+    if (next == start_row) return;
+    start_row = next;
     Render();
 }
 
@@ -863,7 +906,7 @@ void GroupWindow::Render() {
     if (border) target->DrawRoundedRectangle(rounded(card, kRadius), border.Get(), 1.0f);
 
     const D2D1_RECT_F canvas =
-        D2D1::RectF(card.left + 10, card.top + kHeaderH + 4, card.right - 10,
+        D2D1::RectF(card.left + 10, card.top + kHeaderH + 2, card.right - 10,
                     card.bottom - kStatusH - 12);
     auto canvas_fill = solid(Color(0, 0, 0, 38));
     if (canvas_fill) {
@@ -877,40 +920,93 @@ void GroupWindow::Render() {
     auto text_brush = solid(Color(243, 243, 243));
     auto muted_brush = solid(Color(166, 166, 166));
     auto accent = solid(Color(96, 205, 255));
-    if (accent) {
-        target->FillEllipse(
-            D2D1::Ellipse(D2D1::Point2F(card.left + 25, card.top + 25), 5.0f, 5.0f),
-            accent.Get());
+
+    std::vector<Item>& items = Items();
+    int& start_row = ActiveTab().start_row;
+
+    const float tab_top = card.top + (kHeaderH - kTabHeight) / 2.0f;
+    const float plus_x = card.right - 14.0f - kPlusSize;
+    add_tab_hit_ = RECT{static_cast<LONG>(plus_x), static_cast<LONG>(tab_top),
+                        static_cast<LONG>(plus_x + kPlusSize),
+                        static_cast<LONG>(tab_top + kPlusSize)};
+    tab_hits_.assign(tabs_.size(), RECT{});
+
+    const float tabs_left = card.left + 14.0f;
+    const float tabs_right = plus_x - 8.0f;
+    const float tabs_available = std::max(0.0f, tabs_right - tabs_left);
+    std::vector<float> tab_widths(tabs_.size(), 0.0f);
+    float tabs_total = 0.0f;
+    for (size_t i = 0; i < tabs_.size(); ++i) {
+        const float tab_width = std::clamp(
+            24.0f + static_cast<float>(tabs_[i].title.size()) * 6.2f, 52.0f, 140.0f);
+        tab_widths[i] = tab_width;
+        tabs_total += tab_width + (i + 1 < tabs_.size() ? kTabGap : 0.0f);
+    }
+    if (tabs_total > tabs_available && tabs_total > 0.0f) {
+        const float factor = tabs_available / tabs_total;
+        for (float& tab_width : tab_widths) {
+            tab_width = std::max(36.0f, tab_width * factor);
+        }
     }
 
-    const std::wstring title = title_.empty() ? L"Group" : title_;
-    if (text_brush && renderer_->title_format) {
-        target->DrawText(title.c_str(), static_cast<UINT32>(title.size()),
-                         renderer_->title_format.Get(),
-                         D2D1::RectF(card.left + 40, card.top + 10, card.right - 20,
-                                     card.top + 46),
-                         text_brush.Get());
+    float tab_x = tabs_left;
+    for (size_t i = 0; i < tabs_.size(); ++i) {
+        const float tab_w = tab_widths[i];
+        if (tab_x + tab_w > tabs_right) break;
+
+        tab_hits_[i] = RECT{static_cast<LONG>(tab_x), static_cast<LONG>(tab_top),
+                            static_cast<LONG>(tab_x + tab_w),
+                            static_cast<LONG>(tab_top + kTabHeight)};
+        const bool active = static_cast<int>(i) == active_tab_;
+        const bool hovered = static_cast<int>(i) == hovered_tab_;
+
+        auto tab_fill = solid(Color(255, 255, 255, active ? 36 : (hovered ? 22 : 10)));
+        if (tab_fill) {
+            target->FillRoundedRectangle(
+                rounded(D2D1::RectF(tab_x, tab_top, tab_x + tab_w, tab_top + kTabHeight), 8),
+                tab_fill.Get());
+        }
+        if (active && accent) {
+            target->DrawLine(D2D1::Point2F(tab_x + 8, tab_top + kTabHeight - 2),
+                             D2D1::Point2F(tab_x + tab_w - 8, tab_top + kTabHeight - 2),
+                             accent.Get(), 2.0f);
+        }
+        if (renderer_->tab_format) {
+            ID2D1Brush* tab_text = active ? text_brush.Get() : muted_brush.Get();
+            if (tab_text) {
+                target->DrawText(
+                    tabs_[i].title.c_str(), static_cast<UINT32>(tabs_[i].title.size()),
+                    renderer_->tab_format.Get(),
+                    D2D1::RectF(tab_x + 7, tab_top, tab_x + tab_w - 7, tab_top + kTabHeight),
+                    tab_text);
+            }
+        }
+        tab_x += tab_w + kTabGap;
     }
 
-    wchar_t count_text[64];
-    swprintf_s(count_text, L"%d item%s", static_cast<int>(items_.size()),
-               items_.size() == 1 ? L"" : L"s");
-    const std::wstring count_string = count_text;
-    if (muted_brush && renderer_->count_format) {
-        target->DrawText(count_string.c_str(), static_cast<UINT32>(count_string.size()),
-                         renderer_->count_format.Get(),
-                         D2D1::RectF(card.left, card.top + 10, card.right - 22,
-                                     card.top + 46),
-                         muted_brush.Get());
+    auto plus_fill = solid(Color(255, 255, 255, hovered_add_ ? 30 : 12));
+    if (plus_fill) {
+        target->FillRoundedRectangle(
+            rounded(D2D1::RectF(plus_x, tab_top, plus_x + kPlusSize, tab_top + kPlusSize), 8),
+            plus_fill.Get());
+    }
+    auto plus_ink = solid(hovered_add_ ? Color(243, 243, 243) : Color(166, 166, 166));
+    if (plus_ink) {
+        const float center_x = plus_x + kPlusSize / 2.0f;
+        const float center_y = tab_top + kPlusSize / 2.0f;
+        target->DrawLine(D2D1::Point2F(center_x - 5, center_y),
+                         D2D1::Point2F(center_x + 5, center_y), plus_ink.Get(), 1.5f);
+        target->DrawLine(D2D1::Point2F(center_x, center_y - 5),
+                         D2D1::Point2F(center_x, center_y + 5), plus_ink.Get(), 1.5f);
     }
 
-    for (Item& item : items_) item.hit = RECT{};
+    for (Item& item : items) item.hit = RECT{};
 
-    const int count = static_cast<int>(items_.size());
+    const int count = static_cast<int>(items.size());
     const int total_rows = (count + kCols - 1) / kCols;
     const int max_start = std::max(0, total_rows - kVisibleRows);
-    start_row_ = std::clamp(start_row_, 0, max_start);
-    const int start = start_row_ * kCols;
+    start_row = std::clamp(start_row, 0, max_start);
+    const int start = start_row * kCols;
     const int shown = std::min(kMaxVisible, count - start);
 
     if (count == 0) {
@@ -930,7 +1026,7 @@ void GroupWindow::Render() {
             (canvas.right - canvas.left - 16 - (scrollable ? kScrollbarSpace : 0)) / kCols;
 
         for (int i = 0; i < shown; ++i) {
-            Item& item = items_[start + i];
+            Item& item = items[start + i];
             const int column = i % kCols;
             const int row = i / kCols;
             const float cell_x = grid_left + column * cell_width;
@@ -1000,7 +1096,7 @@ void GroupWindow::Render() {
             std::max(kScrollbarMinThumb, track_height * kVisibleRows / total_rows);
         const int travel = track_height - thumb_height;
         const int thumb_top =
-            track_top + (max_start > 0 ? travel * start_row_ / max_start : 0);
+            track_top + (max_start > 0 ? travel * start_row / max_start : 0);
 
         scrollbar_track_ =
             RECT{track_x - 5, track_top, track_x + 5, track_top + track_height};
@@ -1070,12 +1166,16 @@ void GroupWindow::Render() {
             D2D1::RectF(card.left + 18, card.bottom - kStatusH, card.right - 18, card.bottom),
             muted_brush.Get());
     }
-    if (count > kMaxVisible && muted_brush && renderer_->status_right_format) {
-        wchar_t range[64];
-        swprintf_s(range, L"%d-%d of %d", start + 1, start + shown, count);
-        const std::wstring range_text = range;
+    if (muted_brush && renderer_->status_right_format) {
+        wchar_t right_text[80];
+        if (count > kMaxVisible) {
+            swprintf_s(right_text, L"%d-%d of %d", start + 1, start + shown, count);
+        } else {
+            swprintf_s(right_text, L"%d item%s", count, count == 1 ? L"" : L"s");
+        }
+        const std::wstring right_string = right_text;
         target->DrawText(
-            range_text.c_str(), static_cast<UINT32>(range_text.size()),
+            right_string.c_str(), static_cast<UINT32>(right_string.size()),
             renderer_->status_right_format.Get(),
             D2D1::RectF(card.left + 18, card.bottom - kStatusH, card.right - 18, card.bottom),
             muted_brush.Get());
@@ -1150,7 +1250,7 @@ void GroupWindow::ShowMenu(POINT screen) {
     }
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(fonts), L"Font size");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, kMenuRenameGroup, L"Rename group...");
+    AppendMenuW(menu, MF_STRING, kMenuNewTab, L"New tab");
     AppendMenuW(menu, MF_STRING, kMenuNewGroup, L"New group");
     AppendMenuW(menu, MF_STRING, kMenuCloseGroup, L"Close group");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -1174,8 +1274,8 @@ void GroupWindow::ShowMenu(POINT screen) {
     case kMenuRemove:
         RemoveItem(hit);
         break;
-    case kMenuRenameGroup:
-        Rename();
+    case kMenuNewTab:
+        AddTab();
         break;
     case kMenuNewGroup:
         app_.NewGroup();
@@ -1194,13 +1294,98 @@ void GroupWindow::ShowMenu(POINT screen) {
     }
 }
 
-void GroupWindow::Rename() {
-    std::wstring name = title_;
-    if (!PromptRename(hwnd_, name)) return;
-    title_ = name;
-    SetWindowTextW(hwnd_, title_.c_str());
+void GroupWindow::ShowTabMenu(POINT screen, int index) {
+    if (index < 0 || index >= static_cast<int>(tabs_.size())) return;
+
+    HMENU menu = CreatePopupMenu();
+    AppendMenuW(menu, MF_STRING, kTabRename, L"Rename tab...");
+    AppendMenuW(menu, MF_STRING, kTabNew, L"New tab");
+    AppendMenuW(menu, MF_STRING | (tabs_.size() > 1 ? MF_ENABLED : MF_GRAYED), kTabClose,
+                L"Close tab");
+
+    SetForegroundWindow(hwnd_);
+    const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y,
+                                        0, hwnd_, nullptr);
+    DestroyMenu(menu);
+
+    if (command == kTabRename) {
+        RenameTab(index);
+    } else if (command == kTabNew) {
+        AddTab();
+    } else if (command == kTabClose) {
+        CloseTab(index);
+    }
+}
+
+void GroupWindow::AddTab() {
+    std::wstring name = L"Tab " + std::to_wstring(tabs_.size() + 1);
+    if (!PromptText(hwnd_, L"New tab", name)) return;
+
+    Tab tab;
+    tab.title = name;
+    tabs_.push_back(std::move(tab));
+    active_tab_ = static_cast<int>(tabs_.size()) - 1;
+    selected_ = -1;
+    hovered_ = -1;
+    hovered_tab_ = -1;
+    hovered_add_ = false;
     app_.Save();
     Render();
+}
+
+void GroupWindow::RenameTab(int index) {
+    if (index < 0 || index >= static_cast<int>(tabs_.size())) return;
+    std::wstring name = tabs_[index].title;
+    if (!PromptText(hwnd_, L"Rename tab", name)) return;
+    tabs_[index].title = name;
+    app_.Save();
+    Render();
+}
+
+void GroupWindow::CloseTab(int index) {
+    if (index < 0 || index >= static_cast<int>(tabs_.size()) || tabs_.size() <= 1) return;
+
+    const bool was_active = index == active_tab_;
+    for (Item& item : tabs_[index].items) {
+        if (item.d2d_icon) {
+            item.d2d_icon->Release();
+            item.d2d_icon = nullptr;
+        }
+    }
+    tabs_.erase(tabs_.begin() + index);
+    if (was_active) {
+        active_tab_ = std::min(index, static_cast<int>(tabs_.size()) - 1);
+    } else if (active_tab_ > index) {
+        --active_tab_;
+    }
+    selected_ = -1;
+    hovered_ = -1;
+    hovered_tab_ = -1;
+    hovered_add_ = false;
+    app_.Save();
+    Render();
+}
+
+void GroupWindow::SwitchTab(int index) {
+    if (index < 0 || index >= static_cast<int>(tabs_.size()) || index == active_tab_) return;
+    active_tab_ = index;
+    selected_ = -1;
+    hovered_ = -1;
+    hovered_tab_ = index;
+    hovered_add_ = false;
+    app_.Save();
+    Render();
+}
+
+int GroupWindow::HitTab(int x, int y) const {
+    for (int i = 0; i < static_cast<int>(tab_hits_.size()); ++i) {
+        if (Contains(tab_hits_[i], x, y)) return i;
+    }
+    return -1;
+}
+
+bool GroupWindow::HitAddTab(int x, int y) const {
+    return Contains(add_tab_hit_, x, y);
 }
 
 void GroupWindow::ApplyUserScale(float scale) {
@@ -1238,6 +1423,15 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         const float scale = TotalScale();
         const int x = static_cast<int>(std::lround(static_cast<double>(GET_X_LPARAM(lparam)) / scale));
         const int y = static_cast<int>(std::lround(static_cast<double>(GET_Y_LPARAM(lparam)) / scale));
+        if (HitAddTab(x, y)) {
+            AddTab();
+            return 0;
+        }
+        const int tab = HitTab(x, y);
+        if (tab >= 0) {
+            SwitchTab(tab);
+            return 0;
+        }
         if (Contains(scrollbar_thumb_, x, y)) {
             dragging_scroll_ = true;
             scroll_drag_offset_ = y - scrollbar_thumb_.top;
@@ -1275,8 +1469,9 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
                 const int start = std::clamp(
                     static_cast<int>(std::lround(static_cast<double>(top) * max_start / travel)),
                     0, max_start);
-                if (start != start_row_) {
-                    start_row_ = start;
+                int& active_start = ActiveTab().start_row;
+                if (start != active_start) {
+                    active_start = start;
                     Render();
                 }
             }
@@ -1297,11 +1492,23 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
                 static_cast<int>(std::lround(static_cast<double>(GET_X_LPARAM(lparam)) / scale));
             const int y =
                 static_cast<int>(std::lround(static_cast<double>(GET_Y_LPARAM(lparam)) / scale));
-            const int hit = HitItem(x, y);
+            const int tab = HitTab(x, y);
+            const bool add_tab = HitAddTab(x, y);
+            bool changed = false;
+            if (tab != hovered_tab_) {
+                hovered_tab_ = tab;
+                changed = true;
+            }
+            if (add_tab != hovered_add_) {
+                hovered_add_ = add_tab;
+                changed = true;
+            }
+            const int hit = (tab >= 0 || add_tab) ? -1 : HitItem(x, y);
             if (hit != hovered_) {
                 hovered_ = hit;
-                Render();
+                changed = true;
             }
+            if (changed) Render();
             if (!tracking_) {
                 TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd_, 0};
                 TrackMouseEvent(&track);
@@ -1312,8 +1519,10 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
 
     case WM_MOUSELEAVE:
         tracking_ = false;
-        if (hovered_ != -1) {
+        if (hovered_ != -1 || hovered_tab_ != -1 || hovered_add_) {
             hovered_ = -1;
+            hovered_tab_ = -1;
+            hovered_add_ = false;
             Render();
         }
         return 0;
@@ -1345,19 +1554,35 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         const float scale = TotalScale();
         const int x = static_cast<int>(std::lround(static_cast<double>(GET_X_LPARAM(lparam)) / scale));
         const int y = static_cast<int>(std::lround(static_cast<double>(GET_Y_LPARAM(lparam)) / scale));
+        const int tab = HitTab(x, y);
+        if (tab >= 0) {
+            if (tab != active_tab_) SwitchTab(tab);
+            RenameTab(tab);
+            return 0;
+        }
+        if (HitAddTab(x, y)) return 0;
         const int hit = HitItem(x, y);
         if (hit >= 0) {
             OpenItem(hit);
-        } else if (x >= kShadow + 34 && x <= kShadow + 340 && y >= kShadow + 6 &&
-                   y <= kShadow + 48) {
-            Rename();
         }
         return 0;
     }
 
     case WM_RBUTTONUP: {
         POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
-        ClientToScreen(hwnd_, &point);
+        POINT client = point;
+        ScreenToClient(hwnd_, &client);
+        const float scale = TotalScale();
+        const int x =
+            static_cast<int>(std::lround(static_cast<double>(client.x) / scale));
+        const int y =
+            static_cast<int>(std::lround(static_cast<double>(client.y) / scale));
+        const int tab = HitTab(x, y);
+        ClientToScreen(hwnd_, &client);
+        if (tab >= 0) {
+            ShowTabMenu(point, tab);
+            return 0;
+        }
         ShowMenu(point);
         return 0;
     }

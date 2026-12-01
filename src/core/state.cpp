@@ -86,6 +86,9 @@ AppState LoadState() {
     const std::wstring text = ReadAll(path);
     if (text.empty()) return state;
 
+    const bool has_tab_lines = text.find(L"\ntab\t") != std::wstring::npos;
+    GroupState* current = nullptr;
+
     size_t start = 0;
     while (start <= text.size()) {
         size_t end = text.find(L'\n', start);
@@ -93,7 +96,7 @@ AppState LoadState() {
         std::wstring line = text.substr(start, end - start);
         start = end + 1;
         TrimLine(line);
-        if (line.empty() || line == L"v1") continue;
+        if (line.empty() || line == L"v1" || line == L"v2") continue;
 
         if (line.rfind(L"scale=", 0) == 0) {
             const float value = static_cast<float>(_wtof(line.c_str() + 6));
@@ -101,18 +104,53 @@ AppState LoadState() {
             continue;
         }
 
-        if (line.rfind(L"group\t", 0) != 0) continue;
-        const std::vector<std::wstring> fields = Split(line, L'\t');
-        if (fields.size() < 4) continue;
+        if (line.rfind(L"group\t", 0) == 0) {
+            const std::vector<std::wstring> fields = Split(line, L'\t');
+            if (fields.size() < 4) continue;
 
-        GroupState group;
-        group.title = fields[1];
-        group.x = _wtoi(fields[2].c_str());
-        group.y = _wtoi(fields[3].c_str());
-        for (size_t i = 4; i < fields.size(); ++i) {
-            if (!fields[i].empty()) group.paths.push_back(fields[i]);
+            GroupState group;
+            group.title = fields[1];
+            group.x = _wtoi(fields[2].c_str());
+            group.y = _wtoi(fields[3].c_str());
+            if (has_tab_lines && fields.size() >= 5) {
+                group.active_tab = _wtoi(fields[4].c_str());
+            }
+            state.groups.push_back(std::move(group));
+            current = &state.groups.back();
+
+            if (!has_tab_lines) {
+                TabState tab;
+                tab.title = current->title;
+                for (size_t i = 4; i < fields.size(); ++i) {
+                    if (!fields[i].empty()) tab.paths.push_back(fields[i]);
+                }
+                current->tabs.push_back(std::move(tab));
+                current->active_tab = 0;
+            }
+            continue;
         }
-        state.groups.push_back(std::move(group));
+
+        if (has_tab_lines && line.rfind(L"tab\t", 0) == 0 && current) {
+            const std::vector<std::wstring> fields = Split(line, L'\t');
+            if (fields.size() < 2) continue;
+
+            TabState tab;
+            tab.title = fields[1];
+            for (size_t i = 2; i < fields.size(); ++i) {
+                if (!fields[i].empty()) tab.paths.push_back(fields[i]);
+            }
+            current->tabs.push_back(std::move(tab));
+        }
+    }
+
+    for (GroupState& group : state.groups) {
+        if (group.tabs.empty()) {
+            TabState tab;
+            tab.title = group.title.empty() ? L"Desktop" : group.title;
+            group.tabs.push_back(std::move(tab));
+        }
+        group.active_tab =
+            std::clamp(group.active_tab, 0, static_cast<int>(group.tabs.size()) - 1);
     }
     return state;
 }
@@ -121,7 +159,7 @@ void SaveState(const AppState& state) {
     const std::wstring path = StateFilePath();
     if (path.empty()) return;
 
-    std::wstring text = L"v1\r\n";
+    std::wstring text = L"v2\r\n";
     wchar_t line[64];
     swprintf_s(line, L"scale=%.2f\r\n", std::clamp(state.scale, 0.8f, 1.5f));
     text += line;
@@ -133,11 +171,26 @@ void SaveState(const AppState& state) {
         text += std::to_wstring(group.x);
         text += L"\t";
         text += std::to_wstring(group.y);
-        for (const std::wstring& item : group.paths) {
-            text += L"\t";
-            text += item;
-        }
+        text += L"\t";
+        text += std::to_wstring(std::max(0, group.active_tab));
         text += L"\r\n";
+
+        if (group.tabs.empty()) {
+            text += L"tab\t";
+            text += group.title;
+            text += L"\r\n";
+            continue;
+        }
+
+        for (const TabState& tab : group.tabs) {
+            text += L"tab\t";
+            text += tab.title;
+            for (const std::wstring& item : tab.paths) {
+                text += L"\t";
+                text += item;
+            }
+            text += L"\r\n";
+        }
     }
 
     HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,

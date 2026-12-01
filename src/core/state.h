@@ -3,11 +3,17 @@
 #include <string>
 #include <vector>
 
+struct TabState {
+    std::wstring title;
+    std::vector<std::wstring> paths;
+};
+
 struct GroupState {
     std::wstring title;
     int x = 120;
     int y = 120;
-    std::vector<std::wstring> paths;
+    int active_tab = 0;
+    std::vector<TabState> tabs;
 };
 
 struct AppState {

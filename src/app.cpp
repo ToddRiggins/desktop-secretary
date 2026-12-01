@@ -47,7 +47,11 @@ bool App::Init() {
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
         GroupState group;
         group.title = L"Desktop";
-        group.paths = DesktopPaths();
+        TabState tab;
+        tab.title = L"Desktop";
+        tab.paths = DesktopPaths();
+        group.tabs.push_back(std::move(tab));
+        group.active_tab = 0;
         group.x = work.right - static_cast<int>(std::lround(600.0 * user_scale_)) - 60;
         group.y = work.top + 120;
         state.groups.push_back(std::move(group));
@@ -61,6 +65,10 @@ bool App::Init() {
     if (groups_.empty()) {
         GroupState group;
         group.title = L"Desktop";
+        TabState tab;
+        tab.title = L"Desktop";
+        group.tabs.push_back(std::move(tab));
+        group.active_tab = 0;
         group.x = 120;
         group.y = 120;
         CreateGroup(std::move(group));
@@ -186,6 +194,10 @@ void App::NewGroup() {
 
     GroupState state;
     state.title = L"Group " + std::to_wstring(groups_.size() + 1);
+    TabState tab;
+    tab.title = state.title;
+    state.tabs.push_back(std::move(tab));
+    state.active_tab = 0;
     state.x = work.left + 140 + static_cast<int>(groups_.size()) * 36;
     state.y = work.top + 140 + static_cast<int>(groups_.size()) * 36;
     if (CreateGroup(std::move(state))) Save();

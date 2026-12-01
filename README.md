@@ -10,18 +10,21 @@ retired on 2026-12-01; this repository is the C++ rewrite.
 
 - Each group is a layered, rounded card that lists real files and folders.
   Items are references; the app never moves or copies a file on its own.
-- Drag files or folders from Explorer onto a group to add them. The drop is a
-  link, so Explorer keeps the source untouched.
-- Double-click an item to open it. Double-click the group title (or use the
-  right-click menu) to rename the group. The menu also has Open, Copy path, Show
-  in Explorer, Remove from group, Font size, New group, Close group, and Exit.
+- Tabs run across the top of each group, replacing the title bar. Click a tab to
+  switch; double-click or right-click a tab to rename or close it; **+** adds a
+  tab. Only the active tab's items are shown.
+- Drag files or folders from Explorer onto a group to add them to the active
+  tab. The drop is a link, so Explorer keeps the source untouched.
+- Double-click an item to open it. The right-click menu has Open, Copy path,
+  Show in Explorer, Remove from group, Font size, New tab, New group, Close
+  group, and Exit.
 - One inset canvas holds all items. Groups scroll vertically with the mouse
   wheel and an Explorer-style scrollbar (drag the thumb or click the track).
 - Text is rendered with DirectWrite on a Direct2D surface at physical pixel
   size, so it stays crisp at every DPI and font scale.
 - Groups are ordinary windows, not always-on-top: other applications cover
   them normally.
-- Group position, contents, and font size are saved to
+- Group position, tabs, active tab, contents, and font size are saved to
   `%APPDATA%\Desktop Secretary\state.ini`.
 - A tray icon offers New group, Show all groups, Font size, and Exit.
 - Per-monitor DPI aware. No OneDrive / Known Folder redirection: the Desktop
@@ -57,7 +60,8 @@ resources/app.manifest   PerMonitorV2 DPI, long paths, common controls v6
 
 ## Limits
 
-- Fixed card size; twelve visible items per group, wheel scrolling for more.
+- Fixed card size; twelve visible items per tab, wheel scrolling for more.
+- No tab reordering or dragging items between tabs yet.
 - No installer, autostart, thumbnails, or per-group options yet.
 - No OneDrive support by design.
 
