@@ -25,6 +25,8 @@ constexpr UINT kTrayDocumentation = 5;
 constexpr UINT kTrayAbout = 6;
 constexpr UINT kTrayCheckUpdates = 7;
 constexpr UINT kFontFirst = 100;
+constexpr UINT kGroupOpenFirst = 300;
+constexpr UINT kGroupClosedFirst = 500;
 
 constexpr float kFontScales[] = {0.9f, 1.0f, 1.15f, 1.3f};
 constexpr const wchar_t* kFontLabels[] = {L"Small", L"Normal", L"Large", L"Extra large"};
@@ -46,12 +48,13 @@ bool App::Init() {
     AppState state = LoadState();
     user_scale_ = std::clamp(state.scale, 0.8f, 1.5f);
     snap_enabled_ = state.snap;
+    closed_groups_ = std::move(state.closed_groups);
 
     if (!CreateHost()) return false;
     AddTray();
 
     bool created_default = false;
-    if (state.groups.empty()) {
+    if (state.groups.empty() && closed_groups_.empty()) {
         RECT work{};
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
         GroupState group;
@@ -70,7 +73,7 @@ bool App::Init() {
         CreateGroup(std::move(group), created_default && groups_.empty());
     }
 
-    if (groups_.empty()) {
+    if (groups_.empty() && closed_groups_.empty()) {
         GroupState group;
         group.title = L"Desktop";
         TabState tab;
@@ -83,7 +86,7 @@ bool App::Init() {
         created_default = true;
     }
 
-    if (groups_.empty()) return false;
+    if (groups_.empty() && closed_groups_.empty()) return false;
 
     bool needs_save = created_default;
     for (const std::unique_ptr<GroupWindow>& group : groups_) {
@@ -151,6 +154,7 @@ void App::RemoveTray() {
 
 void App::ShowTrayMenu() {
     HMENU menu = CreatePopupMenu();
+    AppendGroupsMenu(menu, nullptr);
     AppendMenuW(menu, MF_STRING, kTrayNewGroup, L"New group");
     AppendMenuW(menu, MF_STRING | (groups_.empty() ? MF_GRAYED : 0), kTrayShowAll,
                 L"Show all groups");
@@ -183,6 +187,8 @@ void App::ShowTrayMenu() {
 
     if (command == kTrayNewGroup) {
         NewGroup();
+    } else if (HandleGroupsMenuCommand(command)) {
+        // Opened or focused a group from the Groups submenu.
     } else if (command == kTrayShowAll) {
         ShowAll();
     } else if (command >= kFontFirst && command < kFontFirst + 4) {
@@ -204,6 +210,59 @@ void App::ShowAll() {
     for (size_t i = 0; i < groups_.size(); ++i) {
         groups_[i]->Show(i == 0);
     }
+}
+
+void App::ShowGroup(size_t index) {
+    if (index < groups_.size()) groups_[index]->Show(true);
+}
+
+void App::ReopenGroup(size_t index) {
+    if (index >= closed_groups_.size()) return;
+    GroupState state = closed_groups_[index];
+    if (!CreateGroup(std::move(state), true)) return;
+    closed_groups_.erase(closed_groups_.begin() + static_cast<ptrdiff_t>(index));
+    Save();
+}
+
+void App::AppendGroupsMenu(HMENU menu, HWND exclude) const {
+    HMENU groups = CreatePopupMenu();
+    bool any = false;
+
+    for (size_t i = 0; i < groups_.size(); ++i) {
+        if (groups_[i]->hwnd() == exclude) continue;
+        std::wstring label = groups_[i]->title();
+        if (label.empty()) label = L"Group";
+        AppendMenuW(groups, MF_STRING, kGroupOpenFirst + static_cast<UINT>(i), label.c_str());
+        any = true;
+    }
+
+    if (any && !closed_groups_.empty()) AppendMenuW(groups, MF_SEPARATOR, 0, nullptr);
+    for (size_t i = 0; i < closed_groups_.size(); ++i) {
+        std::wstring label = closed_groups_[i].title;
+        if (label.empty()) label = L"Group";
+        label += L" (closed)";
+        AppendMenuW(groups, MF_STRING, kGroupClosedFirst + static_cast<UINT>(i),
+                    label.c_str());
+        any = true;
+    }
+
+    if (!any) {
+        AppendMenuW(groups, MF_STRING | MF_GRAYED, 0,
+                    exclude ? L"No other groups" : L"No groups");
+    }
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(groups), L"Groups");
+}
+
+bool App::HandleGroupsMenuCommand(UINT command) {
+    if (command >= kGroupOpenFirst && command < kGroupOpenFirst + groups_.size()) {
+        ShowGroup(command - kGroupOpenFirst);
+        return true;
+    }
+    if (command >= kGroupClosedFirst && command < kGroupClosedFirst + closed_groups_.size()) {
+        ReopenGroup(command - kGroupClosedFirst);
+        return true;
+    }
+    return false;
 }
 
 GroupWindow* App::CreateGroup(GroupState state, bool activate) {
@@ -386,6 +445,7 @@ void App::Save() {
     AppState state;
     state.scale = user_scale_;
     state.snap = snap_enabled_;
+    state.closed_groups = closed_groups_;
     state.groups.reserve(groups_.size());
     for (const std::unique_ptr<GroupWindow>& group : groups_) {
         if (!group->hwnd() || !IsWindow(group->hwnd())) continue;
@@ -413,9 +473,12 @@ void App::Shutdown() {
     PostQuitMessage(0);
 }
 
-void App::NotifyGroupClosed(HWND window) {
-    if (stopping_ || !host_) return;
-    PostMessageW(host_, kGroupClosedMessage, reinterpret_cast<WPARAM>(window), 0);
+void App::NotifyGroupClosed(GroupWindow* group) {
+    if (stopping_ || !host_ || !group) return;
+    GroupState state;
+    group->Capture(state);
+    closed_groups_.push_back(std::move(state));
+    PostMessageW(host_, kGroupClosedMessage, reinterpret_cast<WPARAM>(group->hwnd()), 0);
 }
 
 LRESULT App::HandleHost(UINT message, WPARAM wparam, LPARAM lparam) {

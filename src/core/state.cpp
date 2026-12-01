@@ -85,7 +85,8 @@ AppState LoadState() {
     const std::wstring text = ReadAll(path);
     if (text.empty()) return state;
 
-    const bool has_tab_lines = text.find(L"\ntab\t") != std::wstring::npos;
+    const bool has_tab_lines = text.find(L"\ntab\t") != std::wstring::npos ||
+                               text.find(L"\nclosed_tab\t") != std::wstring::npos;
     const bool version3 = text.rfind(L"v3", 0) == 0;
     GroupState* current = nullptr;
 
@@ -109,7 +110,8 @@ AppState LoadState() {
             continue;
         }
 
-        if (line.rfind(L"group\t", 0) == 0) {
+        const bool closed_group = line.rfind(L"closed_group\t", 0) == 0;
+        if (closed_group || line.rfind(L"group\t", 0) == 0) {
             const std::vector<std::wstring> fields = Split(line, L'\t');
             if (fields.size() < 4) continue;
 
@@ -126,8 +128,11 @@ AppState LoadState() {
                     group.active_tab = _wtoi(fields[4].c_str());
                 }
             }
-            state.groups.push_back(std::move(group));
-            current = &state.groups.back();
+
+            std::vector<GroupState>& target =
+                closed_group ? state.closed_groups : state.groups;
+            target.push_back(std::move(group));
+            current = &target.back();
 
             if (!has_tab_lines) {
                 TabState tab;
@@ -141,7 +146,8 @@ AppState LoadState() {
             continue;
         }
 
-        if (has_tab_lines && line.rfind(L"tab\t", 0) == 0 && current) {
+        const bool closed_tab = line.rfind(L"closed_tab\t", 0) == 0;
+        if (has_tab_lines && current && (closed_tab || line.rfind(L"tab\t", 0) == 0)) {
             const std::vector<std::wstring> fields = Split(line, L'\t');
             if (fields.size() < 2) continue;
 
@@ -168,6 +174,15 @@ AppState LoadState() {
         group.active_tab =
             std::clamp(group.active_tab, 0, static_cast<int>(group.tabs.size()) - 1);
     }
+    for (GroupState& group : state.closed_groups) {
+        if (group.tabs.empty()) {
+            TabState tab;
+            tab.title = group.title.empty() ? L"Desktop" : group.title;
+            group.tabs.push_back(std::move(tab));
+        }
+        group.active_tab =
+            std::clamp(group.active_tab, 0, static_cast<int>(group.tabs.size()) - 1);
+    }
     return state;
 }
 
@@ -181,8 +196,10 @@ void SaveState(const AppState& state) {
     text += line;
     text += state.snap ? L"snap=1\r\n" : L"snap=0\r\n";
 
-    for (const GroupState& group : state.groups) {
-        text += L"group\t";
+    const auto append_group = [&text](const GroupState& group, const wchar_t* group_tag,
+                                      const wchar_t* tab_tag) {
+        text += group_tag;
+        text += L"\t";
         text += group.title;
         text += L"\t";
         text += std::to_wstring(group.x);
@@ -197,14 +214,16 @@ void SaveState(const AppState& state) {
         text += L"\r\n";
 
         if (group.tabs.empty()) {
-            text += L"tab\t";
+            text += tab_tag;
+            text += L"\t";
             text += group.title;
             text += L"\r\n";
-            continue;
+            return;
         }
 
         for (const TabState& tab : group.tabs) {
-            text += L"tab\t";
+            text += tab_tag;
+            text += L"\t";
             text += tab.title;
             text += L"\t";
             text += tab.folder;
@@ -214,6 +233,13 @@ void SaveState(const AppState& state) {
             }
             text += L"\r\n";
         }
+    };
+
+    for (const GroupState& group : state.groups) {
+        append_group(group, L"group", L"tab");
+    }
+    for (const GroupState& group : state.closed_groups) {
+        append_group(group, L"closed_group", L"closed_tab");
     }
 
     HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,

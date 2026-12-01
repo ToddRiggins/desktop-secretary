@@ -28,8 +28,10 @@ public:
     void NotifyFilesMoved();
     void Save();
     void RequestQuit();
-    void NotifyGroupClosed(HWND window);
+    void NotifyGroupClosed(GroupWindow* group);
     POINT SnapGroupPosition(GroupWindow& moving, int left, int top) const;
+    void AppendGroupsMenu(HMENU menu, HWND exclude) const;
+    bool HandleGroupsMenuCommand(UINT command);
 
     float user_scale() const { return user_scale_; }
     bool snap_enabled() const { return snap_enabled_; }
@@ -43,6 +45,8 @@ private:
     void RemoveTray();
     void ShowTrayMenu();
     void ShowAll();
+    void ShowGroup(size_t index);
+    void ReopenGroup(size_t index);
     GroupWindow* CreateGroup(GroupState state, bool activate = false);
     void Shutdown();
 
@@ -50,6 +54,7 @@ private:
     HWND host_ = nullptr;
     NOTIFYICONDATAW tray_{};
     std::vector<std::unique_ptr<GroupWindow>> groups_;
+    std::vector<GroupState> closed_groups_;
     float user_scale_ = 1.15f;
     bool snap_enabled_ = true;
     bool tray_added_ = false;

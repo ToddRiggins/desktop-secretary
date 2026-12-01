@@ -19,6 +19,8 @@
 namespace {
 
 constexpr wchar_t kUpdateTitle[] = L"Desktop Secretary update";
+constexpr wchar_t kReleasePage[] =
+    L"https://github.com/ToddRiggins/desktop-secretary-releases/releases/latest";
 constexpr wchar_t kProgressClass[] = L"DesktopSecretaryUpdateProgress";
 
 struct UpdateCheck {
@@ -335,6 +337,9 @@ void DownloadWorker(DownloadJob* job) {
     if (job->cancel || !ok) {
         DeleteFileW(job->destination.c_str());
         job->ok = false;
+    } else if (job->total > 0 && job->downloaded.load() != job->total.load()) {
+        DeleteFileW(job->destination.c_str());
+        job->ok = false;
     } else {
         job->ok = true;
     }
@@ -518,6 +523,27 @@ std::wstring TempInstallerPath(const std::wstring& version) {
 
 }  // namespace
 
+void ShowUpdateFallback(HWND owner, const wchar_t* instruction, const wchar_t* content) {
+    TASKDIALOG_BUTTON buttons[] = {{IDYES, L"Open download page"}, {IDCANCEL, L"Close"}};
+    TASKDIALOGCONFIG config{};
+    config.cbSize = sizeof(config);
+    config.hwndParent = owner;
+    config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
+    config.pszWindowTitle = kUpdateTitle;
+    config.pszMainIcon = TD_WARNING_ICON;
+    config.pszMainInstruction = instruction;
+    config.pszContent = content;
+    config.cButtons = 2;
+    config.pButtons = buttons;
+    config.nDefaultButton = IDYES;
+
+    int button = IDCANCEL;
+    if (SUCCEEDED(TaskDialogIndirect(&config, &button, nullptr, nullptr)) && button == IDYES) {
+        ShellExecuteW(owner, L"open", kReleasePage, nullptr, nullptr, SW_SHOWNORMAL);
+    }
+}
+
+
 void CheckForUpdates(HWND owner) {
     if (IsDevelopmentBuild()) {
         MessageBoxW(owner,
@@ -531,9 +557,9 @@ void CheckForUpdates(HWND owner) {
     SetCursor(previous ? previous : LoadCursorW(nullptr, IDC_ARROW));
 
     if (!check.success) {
-        MessageBoxW(owner,
-                    L"Could not check for updates. Check your internet connection and try again.",
-                    kUpdateTitle, MB_OK | MB_ICONWARNING);
+        ShowUpdateFallback(owner, L"Could not check for updates.",
+                           L"Check your internet connection, or open the release page and "
+                           L"download the latest installer manually.");
         return;
     }
 
@@ -562,14 +588,14 @@ void ShowUpdatePrompt(HWND owner, const UpdateInfo& update) {
 
     const std::wstring destination = TempInstallerPath(update.version);
     if (destination.empty()) {
-        MessageBoxW(owner, L"Could not build a download path.", kUpdateTitle,
-                    MB_OK | MB_ICONERROR);
+        ShowUpdateFallback(owner, L"Could not build a download path.",
+                           L"Open the release page and download the installer manually.");
         return;
     }
 
     if (!DownloadWithProgress(owner, update.url, destination)) {
-        MessageBoxW(owner, L"The update could not be downloaded.", kUpdateTitle,
-                    MB_OK | MB_ICONERROR);
+        ShowUpdateFallback(owner, L"The update could not be downloaded.",
+                           L"Open the release page and download the installer manually.");
         return;
     }
 
@@ -577,7 +603,13 @@ void ShowUpdatePrompt(HWND owner, const UpdateInfo& update) {
                                   L"Run the installer now? Desktop Secretary will close.",
                                   L"Install now", L"Later");
     if (install == IDYES) {
-        ShellExecuteW(owner, L"open", destination.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        const HINSTANCE result =
+            ShellExecuteW(owner, L"open", destination.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        if (reinterpret_cast<INT_PTR>(result) <= 32) {
+            ShowUpdateFallback(owner, L"The installer could not be launched.",
+                               L"Open the release page and download the installer manually.");
+            return;
+        }
         PostQuitMessage(0);
     }
 }

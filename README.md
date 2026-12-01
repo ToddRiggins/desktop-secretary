@@ -55,13 +55,14 @@ repository.
 | | |
 |---|---|
 | 🗂️ **Tabbed groups** | Every group has a flat, equal-width tab strip. Add, rename, and close tabs. |
+| 🙈 **Hide and reopen** | Hiding a group keeps its tabs, folder, and files. Reopen it from the **Groups** submenu. |
 | 📥 **Move-in, not link-in** | Dropping an item moves it into the active tab's folder under `%LOCALAPPDATA%`. |
 | 📤 **Drag back out** | Drag any item to the Desktop or Explorer; Windows moves it there and the group prunes it. |
 | 🖱️ **Resizable cards** | Drag any edge or corner. The grid adds rows/columns as the card grows. |
 | 🪟 **Window behavior** | Ordinary windows, not always-on-top. Other apps cover them normally. |
 | 🔍 **Crisp text** | DirectWrite on a Direct2D surface at physical pixel size, per-monitor DPI aware. |
 | 🌒 **Translucent shell** | Rounded, layered card with an inset canvas and a compact status bar. |
-| 🔄 **Built-in updates** | Automatic startup check plus manual **Check for updates…** against the [public update feed](https://github.com/ToddRiggins/desktop-secretary-releases). Download progress, cancel, then install. |
+| 🔄 **Built-in updates** | Automatic startup check plus manual **Check for updates…** against the [public update feed](https://github.com/ToddRiggins/desktop-secretary-releases). Download progress, cancel, then install; failures offer the release page. |
 | 🔒 **Private by design** | No telemetry, no account, no cloud, and no OneDrive redirection. |
 
 ## 📦 Install
@@ -128,7 +129,7 @@ version and license details.
 
 | Path | Contents |
 |---|---|
-| `%APPDATA%\Desktop Secretary\state.ini` | Group positions, sizes, tabs, active tab, font scale, snap setting |
+| `%APPDATA%\Desktop Secretary\state.ini` | Group positions, sizes, tabs, active tab, font scale, snap setting, hidden groups |
 | `%LOCALAPPDATA%\Desktop Secretary\Groups\<guid>` | Files moved into tabs |
 | `%LOCALAPPDATA%\Programs\Desktop Secretary` | Installed app and manual |
 

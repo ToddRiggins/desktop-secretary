@@ -213,17 +213,18 @@
     <tr><td>Open / Copy path / Show in Explorer</td><td>Standard actions for the item under the pointer.</td></tr>
     <tr><td>Remove from group</td><td>Removes the entry from the tab. The file stays in the tab's folder.</td></tr>
     <tr><td>Font size</td><td>Scale all group text.</td></tr>
-    <tr><td>New tab / New group / Close group</td><td>Manage the window and tabs.</td></tr>
+    <tr><td>New tab / New group / Hide group</td><td>Manage the window and tabs. Hiding keeps the group's tabs, folder, and files.</td></tr>
+    <tr><td>Groups</td><td>Lists open groups and hidden groups. Pick a hidden group to reopen it with its original tabs and files.</td></tr>
     <tr><td>Settings…</td><td>Font size, edge snapping, and Windows startup.</td></tr>
     <tr><td>Documentation</td><td>Opens this manual.</td></tr>
     <tr><td>About Desktop Secretary</td><td>Version and license information.</td></tr>
-    <tr><td>Check for updates…</td><td>Query the public release feed. If a newer version exists, download it with a progress bar and launch the installer.</td></tr>
+    <tr><td>Check for updates…</td><td>Query the public release feed. If a newer version exists, download it with a progress bar and launch the installer. If the check or download fails, the dialog offers <strong>Open download page</strong>.</td></tr>
   </table>
 
   <h2>Data and privacy</h2>
   <table>
     <tr><th>Path</th><th>Contents</th></tr>
-    <tr><td><code>%APPDATA%\Desktop Secretary\state.ini</code></td><td>Group positions, sizes, tabs, active tab, font scale.</td></tr>
+    <tr><td><code>%APPDATA%\Desktop Secretary\state.ini</code></td><td>Group positions, sizes, tabs, active tab, font scale, snapping, and hidden groups.</td></tr>
     <tr><td><code>%LOCALAPPDATA%\Desktop Secretary\Groups\&lt;guid&gt;</code></td><td>Files moved into tabs, one folder per tab.</td></tr>
     <tr><td><code>%LOCALAPPDATA%\Programs\Desktop Secretary</code></td><td>Installed application and this manual.</td></tr>
   </table>

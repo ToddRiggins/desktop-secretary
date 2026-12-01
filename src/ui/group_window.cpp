@@ -1363,7 +1363,8 @@ void GroupWindow::ShowMenu(POINT screen) {
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kMenuNewTab, L"New tab");
     AppendMenuW(menu, MF_STRING, kMenuNewGroup, L"New group");
-    AppendMenuW(menu, MF_STRING, kMenuCloseGroup, L"Close group");
+    AppendMenuW(menu, MF_STRING, kMenuCloseGroup, L"Hide group");
+    app_.AppendGroupsMenu(menu, hwnd_);
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kMenuSettings, L"Settings...");
     AppendMenuW(menu, MF_STRING, kMenuDocumentation, L"Documentation");
@@ -1376,6 +1377,8 @@ void GroupWindow::ShowMenu(POINT screen) {
     const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y,
                                         0, hwnd_, nullptr);
     DestroyMenu(menu);
+
+    if (app_.HandleGroupsMenuCommand(command)) return;
 
     switch (command) {
     case kMenuOpen:
@@ -1903,7 +1906,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             drop_->Release();
             drop_ = nullptr;
         }
-        app_.NotifyGroupClosed(hwnd_);
+        app_.NotifyGroupClosed(this);
         return 0;
 
     default:
