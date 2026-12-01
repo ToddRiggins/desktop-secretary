@@ -23,6 +23,7 @@ public:
     void ShowSettings(HWND owner);
     void ShowDocumentation(HWND owner) const;
     void ShowAbout(HWND owner) const;
+    void CheckForUpdates(HWND owner);
     void NotifyFilesMoved();
     void Save();
     void RequestQuit();

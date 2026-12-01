@@ -5,8 +5,10 @@
 #include <cwchar>
 
 #include "core/desktop.h"
+#include "core/version.h"
 #include "ui/group_window.h"
 #include "ui/settings_dialog.h"
+#include "update/updater.h"
 
 namespace {
 
@@ -20,6 +22,7 @@ constexpr UINT kTrayExit = 3;
 constexpr UINT kTraySettings = 4;
 constexpr UINT kTrayDocumentation = 5;
 constexpr UINT kTrayAbout = 6;
+constexpr UINT kTrayCheckUpdates = 7;
 constexpr UINT kFontFirst = 100;
 
 constexpr float kFontScales[] = {0.9f, 1.0f, 1.15f, 1.3f};
@@ -159,6 +162,7 @@ void App::ShowTrayMenu() {
     AppendMenuW(menu, MF_STRING, kTraySettings, L"Settings...");
     AppendMenuW(menu, MF_STRING, kTrayDocumentation, L"Documentation");
     AppendMenuW(menu, MF_STRING, kTrayAbout, L"About Desktop Secretary");
+    AppendMenuW(menu, MF_STRING, kTrayCheckUpdates, L"Check for updates...");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kTrayExit, L"Exit Desktop Secretary");
 
@@ -182,6 +186,8 @@ void App::ShowTrayMenu() {
         ShowDocumentation(host_);
     } else if (command == kTrayAbout) {
         ShowAbout(host_);
+    } else if (command == kTrayCheckUpdates) {
+        CheckForUpdates(host_);
     } else if (command == kTrayExit) {
         RequestQuit();
     }
@@ -272,12 +278,18 @@ void App::ShowDocumentation(HWND owner) const {
 }
 
 void App::ShowAbout(HWND owner) const {
-    MessageBoxW(owner,
-                L"Desktop Secretary 0.2.0\n\n"
-                L"A native C++ Windows desktop organizer with tabbed groups, Direct2D "
-                L"rendering, and reference-only Desktop items.\n\n"
-                L"MIT License. No telemetry, no cloud, no OneDrive.",
-                L"About Desktop Secretary", MB_OK | MB_ICONINFORMATION);
+    std::wstring message = L"Desktop Secretary ";
+    message += kAppVersion;
+    message +=
+        L"\n\nA native C++ Windows desktop organizer with tabbed groups, Direct2D "
+        L"rendering, and app-managed group folders.\n\n"
+        L"MIT License. No telemetry, no cloud, no OneDrive.";
+    MessageBoxW(owner, message.c_str(), L"About Desktop Secretary",
+                MB_OK | MB_ICONINFORMATION);
+}
+
+void App::CheckForUpdates(HWND owner) {
+    ::CheckForUpdates(owner);
 }
 
 void App::Save() {

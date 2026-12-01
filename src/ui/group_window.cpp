@@ -58,6 +58,7 @@ constexpr UINT kMenuNewTab = 9;
 constexpr UINT kMenuSettings = 10;
 constexpr UINT kMenuDocumentation = 11;
 constexpr UINT kMenuAbout = 12;
+constexpr UINT kMenuCheckUpdates = 13;
 constexpr UINT kTabRename = 200;
 constexpr UINT kTabNew = 201;
 constexpr UINT kTabClose = 202;
@@ -1334,6 +1335,7 @@ void GroupWindow::ShowMenu(POINT screen) {
     AppendMenuW(menu, MF_STRING, kMenuSettings, L"Settings...");
     AppendMenuW(menu, MF_STRING, kMenuDocumentation, L"Documentation");
     AppendMenuW(menu, MF_STRING, kMenuAbout, L"About Desktop Secretary");
+    AppendMenuW(menu, MF_STRING, kMenuCheckUpdates, L"Check for updates...");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kMenuExit, L"Exit Desktop Secretary");
 
@@ -1372,6 +1374,9 @@ void GroupWindow::ShowMenu(POINT screen) {
         break;
     case kMenuAbout:
         app_.ShowAbout(hwnd_);
+        break;
+    case kMenuCheckUpdates:
+        app_.CheckForUpdates(hwnd_);
         break;
     case kMenuExit:
         app_.RequestQuit();

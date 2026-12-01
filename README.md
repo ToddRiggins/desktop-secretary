@@ -6,7 +6,7 @@
   <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%20%2F%2011-62cdfd?style=flat-square&logo=windows&logoColor=white">
   <img alt="C++20" src="https://img.shields.io/badge/C%2B%2B-20-a78bfa?style=flat-square&logo=cplusplus&logoColor=white">
   <img alt="Direct2D + DirectWrite" src="https://img.shields.io/badge/Direct2D-DirectWrite-62cdfd?style=flat-square">
-  <img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-46d39a?style=flat-square">
+  <img alt="Version 0.3.0" src="https://img.shields.io/badge/version-0.3.0-46d39a?style=flat-square">
   <img alt="MIT License" src="https://img.shields.io/badge/license-MIT-f4c76b?style=flat-square">
 </p>
 
@@ -38,11 +38,12 @@ Direct2D, and DirectWrite.
 | 🪟 **Window behavior** | Ordinary windows, not always-on-top. Other apps cover them normally. |
 | 🔍 **Crisp text** | DirectWrite on a Direct2D surface at physical pixel size, per-monitor DPI aware. |
 | 🌒 **Translucent shell** | Rounded, layered card with an inset canvas and a compact status bar. |
+| 🔄 **Built-in updates** | Check from the group or tray menu; download with a progress bar and launch the installer. |
 | 🔒 **Private by design** | No telemetry, no account, no cloud, and no OneDrive redirection. |
 
 ## 📦 Install
 
-1. Open **Releases** and download `DesktopSecretary-Setup-0.2.0.exe`.
+1. Open **Releases** and download `DesktopSecretary-Setup-0.3.0.exe`.
 2. Run it. The installer is per-user and needs no administrator rights.
 3. Launch **Desktop Secretary** from the Start menu.
 
@@ -115,7 +116,7 @@ Build the installer with [Inno Setup 6](https://jrsoftware.org/isinfo.php):
 ISCC.exe installer\DesktopSecretary.iss
 ```
 
-Output: `dist\DesktopSecretary-Setup-0.2.0.exe`.
+Output: `dist\DesktopSecretary-Setup-0.3.0.exe`.
 
 ## 🧱 Repository layout
 

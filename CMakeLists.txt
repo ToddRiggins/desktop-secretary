@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(DesktopSecretary VERSION 0.2.0 LANGUAGES CXX RC)
+project(DesktopSecretary VERSION 0.3.0 LANGUAGES CXX RC)
 
 add_executable(desktop-secretary WIN32
     src/main.cpp
@@ -12,6 +12,7 @@ add_executable(desktop-secretary WIN32
     src/ui/drop_target.cpp
     src/ui/drag_source.cpp
     src/ui/settings_dialog.cpp
+    src/update/updater.cpp
     resources/app.rc
 )
 
@@ -38,6 +39,7 @@ target_link_libraries(desktop-secretary PRIVATE
     dwrite
     windowscodecs
     uuid
+    winhttp
 )
 
 set_target_properties(desktop-secretary PROPERTIES

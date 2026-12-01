@@ -1,0 +1,570 @@
+#include "update/updater.h"
+
+#include <commctrl.h>
+#include <shellapi.h>
+#include <winhttp.h>
+
+#include <algorithm>
+#include <cmath>
+#include <atomic>
+#include <cstdio>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "core/version.h"
+
+namespace {
+
+constexpr wchar_t kUpdateTitle[] = L"Desktop Secretary update";
+constexpr wchar_t kProgressClass[] = L"DesktopSecretaryUpdateProgress";
+
+struct UpdateCheck {
+    bool success = false;
+    bool available = false;
+    std::wstring version;
+    std::wstring url;
+};
+
+std::wstring Utf8ToWide(const std::string& text) {
+    if (text.empty()) return {};
+    const int length = MultiByteToWideChar(CP_UTF8, 0, text.data(),
+                                           static_cast<int>(text.size()), nullptr, 0);
+    if (length <= 0) return {};
+    std::wstring wide(static_cast<size_t>(length), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), wide.data(),
+                        length);
+    return wide;
+}
+
+bool HttpGet(const std::wstring& host, const std::wstring& path, std::string& body) {
+    HINTERNET session = WinHttpOpen(L"DesktopSecretary/0.3",
+                                    WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                    WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!session) return false;
+    WinHttpSetTimeouts(session, 5000, 5000, 8000, 8000);
+
+    HINTERNET connection =
+        WinHttpConnect(session, host.c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0);
+    if (!connection) {
+        WinHttpCloseHandle(session);
+        return false;
+    }
+
+    HINTERNET request =
+        WinHttpOpenRequest(connection, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER,
+                           WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+    if (!request) {
+        WinHttpCloseHandle(connection);
+        WinHttpCloseHandle(session);
+        return false;
+    }
+
+    WinHttpAddRequestHeaders(
+        request,
+        L"Accept: application/vnd.github+json\r\nUser-Agent: DesktopSecretary\r\n",
+        static_cast<DWORD>(-1), WINHTTP_ADDREQ_FLAG_ADD);
+
+    bool ok = WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+                                 WINHTTP_NO_REQUEST_DATA, 0, 0, 0) != FALSE &&
+              WinHttpReceiveResponse(request, nullptr) != FALSE;
+
+    DWORD status = 0;
+    DWORD status_size = sizeof(status);
+    if (ok) {
+        ok = WinHttpQueryHeaders(request,
+                                 WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                 WINHTTP_HEADER_NAME_BY_INDEX, &status, &status_size,
+                                 WINHTTP_NO_HEADER_INDEX) != FALSE &&
+             status == 200;
+    }
+
+    while (ok) {
+        DWORD available = 0;
+        if (!WinHttpQueryDataAvailable(request, &available)) {
+            ok = false;
+            break;
+        }
+        if (available == 0) break;
+        std::string chunk(available, '\0');
+        DWORD read = 0;
+        if (!WinHttpReadData(request, chunk.data(), available, &read)) {
+            ok = false;
+            break;
+        }
+        if (read == 0) break;
+        body.append(chunk.data(), read);
+    }
+
+    WinHttpCloseHandle(request);
+    WinHttpCloseHandle(connection);
+    WinHttpCloseHandle(session);
+    return ok;
+}
+
+std::wstring JsonString(const std::wstring& json, size_t start, const wchar_t* key) {
+    const std::wstring needle = L"\"" + std::wstring(key) + L"\"";
+    size_t pos = json.find(needle, start);
+    if (pos == std::wstring::npos) return {};
+    pos = json.find(L':', pos + needle.size());
+    if (pos == std::wstring::npos) return {};
+    pos = json.find(L'"', pos + 1);
+    if (pos == std::wstring::npos) return {};
+
+    std::wstring value;
+    for (size_t i = pos + 1; i < json.size(); ++i) {
+        const wchar_t c = json[i];
+        if (c == L'\\' && i + 1 < json.size()) {
+            const wchar_t escape = json[++i];
+            if (escape == L'"' || escape == L'\\' || escape == L'/') {
+                value += escape;
+            } else if (escape == L'n') {
+                value += L'\n';
+            } else if (escape == L't') {
+                value += L'\t';
+            } else {
+                value += escape;
+            }
+            continue;
+        }
+        if (c == L'"') break;
+        value += c;
+    }
+    return value;
+}
+
+std::vector<int> VersionParts(std::wstring text) {
+    std::vector<int> parts;
+    int value = 0;
+    bool in_number = false;
+    for (wchar_t c : text) {
+        if (c >= L'0' && c <= L'9') {
+            value = value * 10 + (c - L'0');
+            in_number = true;
+        } else if (in_number) {
+            parts.push_back(value);
+            value = 0;
+            in_number = false;
+        }
+    }
+    if (in_number) parts.push_back(value);
+    while (parts.size() < 3) parts.push_back(0);
+    return parts;
+}
+
+bool NewerVersion(const std::wstring& candidate, const std::wstring& current) {
+    const std::vector<int> a = VersionParts(candidate);
+    const std::vector<int> b = VersionParts(current);
+    const size_t count = std::max(a.size(), b.size());
+    for (size_t i = 0; i < count; ++i) {
+        const int left = i < a.size() ? a[i] : 0;
+        const int right = i < b.size() ? b[i] : 0;
+        if (left != right) return left > right;
+    }
+    return false;
+}
+
+UpdateCheck QueryLatestRelease() {
+    UpdateCheck check;
+    const std::wstring path = L"/repos/" + std::wstring(kUpdateRepoOwner) + L"/" +
+                              kUpdateRepoName + L"/releases?per_page=10";
+    std::string body;
+    if (!HttpGet(L"api.github.com", path, body)) return check;
+
+    const std::wstring json = Utf8ToWide(body);
+    if (json.empty()) return check;
+    check.success = true;
+
+    size_t pos = 0;
+    while ((pos = json.find(L"\"tag_name\"", pos)) != std::wstring::npos) {
+        const std::wstring tag = JsonString(json, pos, L"tag_name");
+        size_t next = json.find(L"\"tag_name\"", pos + 10);
+        if (next == std::wstring::npos) next = json.size();
+
+        const size_t assets = json.find(L"\"assets\"", pos);
+        if (assets != std::wstring::npos && assets < next) {
+            size_t name_pos = assets;
+            while ((name_pos = json.find(L"\"name\"", name_pos)) != std::wstring::npos &&
+                   name_pos < next) {
+                const std::wstring name = JsonString(json, name_pos, L"name");
+                if (name.rfind(L"DesktopSecretary-Setup-", 0) == 0 &&
+                    name.size() > 4 && name.substr(name.size() - 4) == L".exe") {
+                    const std::wstring url =
+                        JsonString(json, name_pos, L"browser_download_url");
+                    if (!url.empty() && NewerVersion(tag, kAppVersion)) {
+                        check.available = true;
+                        check.version = tag;
+                        check.url = url;
+                        return check;
+                    }
+                }
+                name_pos += 6;
+            }
+        }
+        pos = next;
+    }
+    return check;
+}
+
+int AskDialog(HWND owner, const wchar_t* instruction, const wchar_t* content,
+              const wchar_t* accept_label, const wchar_t* cancel_label) {
+    TASKDIALOG_BUTTON buttons[] = {{IDYES, accept_label}, {IDCANCEL, cancel_label}};
+    TASKDIALOGCONFIG config{};
+    config.cbSize = sizeof(config);
+    config.hwndParent = owner;
+    config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
+    config.pszWindowTitle = kUpdateTitle;
+    config.pszMainIcon = TD_INFORMATION_ICON;
+    config.pszMainInstruction = instruction;
+    config.pszContent = content;
+    config.cButtons = 2;
+    config.pButtons = buttons;
+    config.nDefaultButton = IDYES;
+
+    int button = IDCANCEL;
+    if (SUCCEEDED(TaskDialogIndirect(&config, &button, nullptr, nullptr))) {
+        return button;
+    }
+    const int fallback = MessageBoxW(owner, content, kUpdateTitle,
+                                     MB_YESNO | MB_ICONINFORMATION);
+    return fallback == IDYES ? IDYES : IDCANCEL;
+}
+
+struct DownloadJob {
+    std::wstring url;
+    std::wstring destination;
+    std::atomic<long long> downloaded{0};
+    std::atomic<long long> total{0};
+    std::atomic<bool> done{false};
+    std::atomic<bool> ok{false};
+    std::atomic<bool> cancel{false};
+};
+
+void DownloadWorker(DownloadJob* job) {
+    URL_COMPONENTS components{};
+    components.dwStructSize = sizeof(components);
+    components.dwHostNameLength = static_cast<DWORD>(-1);
+    components.dwUrlPathLength = static_cast<DWORD>(-1);
+    components.dwExtraInfoLength = static_cast<DWORD>(-1);
+    if (!WinHttpCrackUrl(job->url.c_str(), 0, 0, &components)) {
+        job->done = true;
+        return;
+    }
+
+    const std::wstring host(components.lpszHostName, components.dwHostNameLength);
+    std::wstring path(components.lpszUrlPath, components.dwUrlPathLength);
+    if (components.dwExtraInfoLength > 0) {
+        path.append(components.lpszExtraInfo, components.dwExtraInfoLength);
+    }
+    const bool secure = components.nScheme == INTERNET_SCHEME_HTTPS;
+
+    HINTERNET session = WinHttpOpen(L"DesktopSecretary/0.3",
+                                    WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                    WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    HINTERNET connection = nullptr;
+    HINTERNET request = nullptr;
+    HANDLE file = INVALID_HANDLE_VALUE;
+
+    if (session) {
+        WinHttpSetTimeouts(session, 5000, 5000, 15000, 15000);
+        connection = WinHttpConnect(session, host.c_str(), components.nPort, 0);
+    }
+    if (connection) {
+        request = WinHttpOpenRequest(connection, L"GET", path.c_str(), nullptr,
+                                     WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                     secure ? WINHTTP_FLAG_SECURE : 0);
+    }
+    if (request) {
+        DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+        WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
+        WinHttpAddRequestHeaders(request, L"User-Agent: DesktopSecretary\r\n",
+                                 static_cast<DWORD>(-1), WINHTTP_ADDREQ_FLAG_ADD);
+    }
+
+    bool ok = request && WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+                                            WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+              WinHttpReceiveResponse(request, nullptr);
+
+    DWORD status = 0;
+    DWORD status_size = sizeof(status);
+    if (ok) {
+        ok = WinHttpQueryHeaders(request,
+                                 WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                 WINHTTP_HEADER_NAME_BY_INDEX, &status, &status_size,
+                                 WINHTTP_NO_HEADER_INDEX) &&
+             status == 200;
+    }
+
+    DWORD length = 0;
+    DWORD length_size = sizeof(length);
+    if (ok) {
+        WinHttpQueryHeaders(request,
+                            WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
+                            WINHTTP_HEADER_NAME_BY_INDEX, &length, &length_size,
+                            WINHTTP_NO_HEADER_INDEX);
+        job->total = length;
+    }
+
+    if (ok) {
+        file = CreateFileW(job->destination.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+        ok = file != INVALID_HANDLE_VALUE;
+    }
+
+    while (ok && !job->cancel) {
+        DWORD available = 0;
+        if (!WinHttpQueryDataAvailable(request, &available) || available == 0) break;
+        std::vector<char> buffer(available);
+        DWORD read = 0;
+        if (!WinHttpReadData(request, buffer.data(), available, &read) || read == 0) break;
+        DWORD written = 0;
+        if (!WriteFile(file, buffer.data(), read, &written, nullptr) || written != read) {
+            ok = false;
+            break;
+        }
+        job->downloaded += read;
+    }
+
+    if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+    if (request) WinHttpCloseHandle(request);
+    if (connection) WinHttpCloseHandle(connection);
+    if (session) WinHttpCloseHandle(session);
+
+    if (job->cancel || !ok) {
+        DeleteFileW(job->destination.c_str());
+        job->ok = false;
+    } else {
+        job->ok = true;
+    }
+    job->done = true;
+}
+
+struct ProgressState {
+    DownloadJob* job = nullptr;
+    HWND progress = nullptr;
+    HWND status = nullptr;
+    HWND cancel = nullptr;
+    bool finished = false;
+};
+
+void UpdateProgressWindow(ProgressState* state) {
+    const long long downloaded = state->job->downloaded.load();
+    const long long total = state->job->total.load();
+    wchar_t text[256];
+    if (total > 0) {
+        const int percent =
+            static_cast<int>(std::min<long long>(100, downloaded * 100 / total));
+        SendMessageW(state->progress, PBM_SETPOS, percent, 0);
+        swprintf_s(text, L"Downloading update... %d%% (%lld of %lld KB)", percent,
+                   downloaded / 1024, total / 1024);
+    } else {
+        SendMessageW(state->progress, PBM_SETMARQUEE, TRUE, 30);
+        swprintf_s(text, L"Downloading update... %lld KB", downloaded / 1024);
+    }
+    SetWindowTextW(state->status, text);
+}
+
+LRESULT CALLBACK ProgressProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+    ProgressState* state =
+        reinterpret_cast<ProgressState*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (message == WM_NCCREATE) {
+        const auto create = reinterpret_cast<CREATESTRUCTW*>(lparam);
+        state = static_cast<ProgressState*>(create->lpCreateParams);
+        SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(state));
+    }
+
+    switch (message) {
+    case WM_TIMER:
+        if (state && state->job) {
+            if (state->job->done) {
+                state->finished = true;
+                KillTimer(window, 1);
+                DestroyWindow(window);
+            } else {
+                UpdateProgressWindow(state);
+            }
+        }
+        return 0;
+
+    case WM_COMMAND:
+        if (state && LOWORD(wparam) == IDCANCEL) {
+            state->job->cancel = true;
+            EnableWindow(state->cancel, FALSE);
+            SetWindowTextW(state->status, L"Cancelling...");
+        }
+        return 0;
+
+    case WM_CLOSE:
+        if (state) {
+            state->job->cancel = true;
+            EnableWindow(state->cancel, FALSE);
+            SetWindowTextW(state->status, L"Cancelling...");
+        }
+        return 0;
+
+    default:
+        break;
+    }
+    return DefWindowProcW(window, message, wparam, lparam);
+}
+
+bool DownloadWithProgress(HWND owner, const std::wstring& url, const std::wstring& destination) {
+    static ATOM atom = 0;
+    if (atom == 0) {
+        WNDCLASSEXW window_class{};
+        window_class.cbSize = sizeof(window_class);
+        window_class.lpfnWndProc = ProgressProc;
+        window_class.hInstance = GetModuleHandleW(nullptr);
+        window_class.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        window_class.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+        window_class.lpszClassName = kProgressClass;
+        atom = RegisterClassExW(&window_class);
+        if (atom == 0) return false;
+    }
+
+    DownloadJob job;
+    job.url = url;
+    job.destination = destination;
+    ProgressState state;
+    state.job = &job;
+
+    const UINT dpi = GetDpiForWindow(owner);
+    const float scale = static_cast<float>(dpi) / 96.0f;
+    const auto px = [scale](int value) {
+        return static_cast<int>(std::lround(static_cast<double>(value) * scale));
+    };
+    const int client_width = px(420);
+    const int client_height = px(150);
+    const DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    RECT rect{0, 0, client_width, client_height};
+    AdjustWindowRectEx(&rect, style, FALSE, WS_EX_DLGMODALFRAME);
+    const int width = rect.right - rect.left;
+    const int height = rect.bottom - rect.top;
+    RECT owner_rect{};
+    GetWindowRect(owner, &owner_rect);
+    const int x = owner_rect.left + ((owner_rect.right - owner_rect.left) - width) / 2;
+    const int y = owner_rect.top + ((owner_rect.bottom - owner_rect.top) - height) / 2;
+
+    HWND dialog = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, kProgressClass,
+                                  kUpdateTitle, style, x, y, width, height, owner, nullptr,
+                                  GetModuleHandleW(nullptr), &state);
+    if (!dialog) return false;
+
+    const int margin = px(16);
+    state.status = CreateWindowExW(0, L"STATIC", L"Preparing download...",
+                                   WS_CHILD | WS_VISIBLE, margin, px(16),
+                                   client_width - margin * 2, px(36), dialog, nullptr,
+                                   GetModuleHandleW(nullptr), nullptr);
+    state.progress = CreateWindowExW(0, PROGRESS_CLASSW, nullptr,
+                                     WS_CHILD | WS_VISIBLE | PBS_SMOOTH, margin, px(58),
+                                     client_width - margin * 2, px(20), dialog,
+                                     reinterpret_cast<HMENU>(static_cast<INT_PTR>(100)),
+                                     GetModuleHandleW(nullptr), nullptr);
+    state.cancel = CreateWindowExW(0, L"BUTTON", L"Cancel",
+                                   WS_CHILD | WS_VISIBLE | WS_TABSTOP, client_width - margin - px(84),
+                                   px(108), px(84), px(28), dialog,
+                                   reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDCANCEL)),
+                                   GetModuleHandleW(nullptr), nullptr);
+    if (!state.status || !state.progress || !state.cancel) {
+        DestroyWindow(dialog);
+        return false;
+    }
+
+    const HFONT font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+    SendMessageW(state.status, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    SendMessageW(state.progress, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    SendMessageW(state.cancel, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    SendMessageW(state.progress, PBM_SETRANGE, 0, MAKELPARAM(0, 100));
+
+    std::thread worker(DownloadWorker, &job);
+
+    EnableWindow(owner, FALSE);
+    ShowWindow(dialog, SW_SHOW);
+    SetForegroundWindow(dialog);
+    SetTimer(dialog, 1, 100, nullptr);
+
+    MSG message{};
+    while (!state.finished && GetMessageW(&message, nullptr, 0, 0) > 0) {
+        if (!IsDialogMessageW(dialog, &message)) {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+    if (message.message == WM_QUIT) PostQuitMessage(static_cast<int>(message.wParam));
+
+    job.cancel = true;
+    worker.join();
+    if (IsWindow(dialog)) DestroyWindow(dialog);
+    EnableWindow(owner, TRUE);
+    SetForegroundWindow(owner);
+
+    if (!job.ok) DeleteFileW(destination.c_str());
+    return job.ok && !job.cancel;
+}
+
+std::wstring TempInstallerPath(const std::wstring& version) {
+    std::wstring safe;
+    for (wchar_t c : version) {
+        if ((c >= L'0' && c <= L'9') || c == L'.') safe += c;
+    }
+    if (safe.empty()) safe = L"latest";
+
+    wchar_t directory[MAX_PATH] = {};
+    if (GetTempPathW(MAX_PATH, directory) == 0) return {};
+    return std::wstring(directory) + L"DesktopSecretary-Setup-" + safe + L".exe";
+}
+
+}  // namespace
+
+void CheckForUpdates(HWND owner) {
+    HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+    const UpdateCheck check = QueryLatestRelease();
+    SetCursor(previous ? previous : LoadCursorW(nullptr, IDC_ARROW));
+
+    if (!check.success) {
+        MessageBoxW(owner,
+                    L"Could not check for updates. Check your internet connection and try again.",
+                    kUpdateTitle, MB_OK | MB_ICONWARNING);
+        return;
+    }
+
+    if (!check.available) {
+        std::wstring message = L"Desktop Secretary is up to date (";
+        message += kAppVersion;
+        message += L").";
+        MessageBoxW(owner, message.c_str(), kUpdateTitle, MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+
+    std::wstring content = L"Version ";
+    content += check.version;
+    content += L" is available. You are running ";
+    content += kAppVersion;
+    content += L".\n\nDownload and install it now?";
+
+    if (AskDialog(owner, L"A new version is available.", content.c_str(), L"Download now",
+                  L"Cancel") != IDYES) {
+        return;
+    }
+
+    const std::wstring destination = TempInstallerPath(check.version);
+    if (destination.empty()) {
+        MessageBoxW(owner, L"Could not build a download path.", kUpdateTitle,
+                    MB_OK | MB_ICONERROR);
+        return;
+    }
+
+    if (!DownloadWithProgress(owner, check.url, destination)) {
+        MessageBoxW(owner, L"The update could not be downloaded.", kUpdateTitle,
+                    MB_OK | MB_ICONERROR);
+        return;
+    }
+
+    const int install = AskDialog(owner, L"Update downloaded.",
+                                  L"Run the installer now? Desktop Secretary will close.",
+                                  L"Install now", L"Later");
+    if (install == IDYES) {
+        ShellExecuteW(owner, L"open", destination.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        PostQuitMessage(0);
+    }
+}
