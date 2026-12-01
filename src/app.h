@@ -15,6 +15,7 @@ class GroupWindow;
 
 inline constexpr wchar_t kHostWindowClass[] = L"DesktopSecretaryHost";
 inline constexpr UINT kActivateMessage = WM_APP + 4;
+inline constexpr UINT kShutdownMessage = WM_APP + 5;
 
 class App {
 public:

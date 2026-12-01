@@ -600,6 +600,10 @@ LRESULT App::HandleHost(UINT message, WPARAM wparam, LPARAM lparam) {
         return 0;
     }
 
+    case kShutdownMessage:
+        Shutdown();
+        return 0;
+
     case kQuitMessage:
         Shutdown();
         return 0;

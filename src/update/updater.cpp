@@ -13,6 +13,7 @@
 #include <thread>
 #include <vector>
 
+#include "app.h"
 #include "core/app_paths.h"
 #include "core/version.h"
 
@@ -877,7 +878,13 @@ void ShowUpdatePrompt(HWND owner, const UpdateInfo& update) {
                                L"Open the release page and download the installer manually.");
             return;
         }
-        PostQuitMessage(0);
+
+        HWND host = FindWindowW(kHostWindowClass, AppDisplayName());
+        if (host) {
+            PostMessageW(host, kShutdownMessage, 0, 0);
+        } else {
+            PostQuitMessage(0);
+        }
     }
 }
 
