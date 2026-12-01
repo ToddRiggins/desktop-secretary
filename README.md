@@ -1,42 +1,59 @@
 # Desktop Secretary
 
-A Windows desktop organizer, rebuilt from scratch as a native C++ application.
+A native Windows desktop organizer: small, rounded, translucent **group
+windows** that hold references to files already on your Desktop.
 
-Status: **pre-alpha**. The Godot 4 / GDScript 2.0.x application was retired on
-2026-12-01 and its releases were withdrawn. No installer is currently
-published.
+Status: **pre-alpha 0.1.0**. The Godot 2.0.x application and its releases were
+retired on 2026-12-01; this repository is the C++ rewrite.
 
-## Direction
+## What it does
 
-Instead of one large application window, Desktop Secretary will be a set of
-small, rounded, translucent **gadget** windows ("groups"). Each group shows
-real files from `%USERPROFILE%\Desktop`: the group is a view, never a storage
-location. The app does not move or copy a file unless you explicitly ask it to.
+- Each group is a layered, rounded card that lists real files and folders.
+  Items are references; the app never moves or copies a file on its own.
+- Drag files or folders from Explorer onto a group to add them. The drop is a
+  link, so Explorer keeps the source untouched.
+- Double-click an item to open it. Right-click for Open, Copy path, Show in
+  Explorer, Remove from group, Font size, New group, Close group, and Exit.
+- The mouse wheel scrolls groups with more than eight items.
+- Group position, contents, and font size are saved to
+  `%APPDATA%\Desktop Secretary\state.ini`.
+- A tray icon offers New group, Show all groups, Font size, and Exit.
+- Per-monitor DPI aware. No OneDrive / Known Folder redirection: the Desktop
+  path is read literally as `%USERPROFILE%\Desktop`.
 
-Deliberate constraints:
+## Build
 
-- Files keep their real Desktop path. Nothing is imported into a database.
-- No OneDrive support: the Desktop path is read literally from
-  `%USERPROFILE%\Desktop`, never through Known Folder redirection.
-- No Electron, no Godot runtime, no scripting engine; Win32 + GDI+.
-- No cloud, no account, no telemetry.
-
-## Prototype
-
-`prototype/gadget/` is a single-file Win32 + GDI+ proof of concept: a rounded,
-layered group card with translucent item tiles, real Desktop icons, drag-in
-from Explorer (reference only), right-click font scaling persisted to
-`%APPDATA%\DesktopGadgetPrototype\settings.ini`.
-
-Build (Visual Studio 2022 C++ tools, x64):
+Windows 10/11 x64 with Visual Studio C++ tools (MSVC 19.4x or newer).
 
 ```bat
-cd prototype\gadget
-build.bat
-gadget.exe
+cmake -S . -B build -G "Visual Studio 18 2026" -A x64
+cmake --build build --config Release
+build\Release\DesktopSecretary.exe
 ```
 
-See `prototype/gadget/README.md` for behavior and known limits.
+With Visual Studio 2022, use the `Visual Studio 17 2022` generator. If `cmake`
+is not on `PATH`, use the copy shipped with Visual Studio under
+`Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin`.
+
+## Layout
+
+```text
+src/main.cpp             entry point, GDI+/OLE lifetime
+src/app.*                app instance, tray, group lifecycle, state saving
+src/core/desktop.*       literal Desktop enumeration
+src/core/state.*         UTF-16 state file read/write
+src/core/strings.*       path helpers
+src/ui/group_window.*    layered group card: draw, hit test, menu, scroll
+src/ui/drop_target.*     OLE drop target (references only, LINK effect)
+resources/app.rc         icon, manifest, version info
+resources/app.manifest   PerMonitorV2 DPI, long paths, common controls v6
+```
+
+## Limits
+
+- Fixed card size; eight visible items per group, wheel scrolling for more.
+- No installer, autostart, rename, thumbnails, or per-group options yet.
+- No OneDrive support by design.
 
 ## License
 

@@ -1,0 +1,273 @@
+#include "app.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cwchar>
+
+#include "core/desktop.h"
+#include "ui/group_window.h"
+
+namespace {
+
+constexpr UINT kTrayMessage = WM_APP + 1;
+constexpr UINT kGroupClosedMessage = WM_APP + 2;
+constexpr UINT kQuitMessage = WM_APP + 3;
+
+constexpr UINT kTrayNewGroup = 1;
+constexpr UINT kTrayShowAll = 2;
+constexpr UINT kTrayExit = 3;
+constexpr UINT kFontFirst = 100;
+
+constexpr float kFontScales[] = {0.9f, 1.0f, 1.15f, 1.3f};
+constexpr const wchar_t* kFontLabels[] = {L"Small", L"Normal", L"Large", L"Extra large"};
+
+const wchar_t* kHostClass = L"DesktopSecretaryHost";
+
+}  // namespace
+
+App::App(HINSTANCE instance) : instance_(instance) {}
+
+App::~App() {
+    RemoveTray();
+    for (std::unique_ptr<GroupWindow>& group : groups_) group->Destroy();
+    groups_.clear();
+    if (host_ && IsWindow(host_)) DestroyWindow(host_);
+}
+
+bool App::Init() {
+    AppState state = LoadState();
+    user_scale_ = std::clamp(state.scale, 0.8f, 1.5f);
+
+    if (!CreateHost()) return false;
+    AddTray();
+
+    bool created_default = false;
+    if (state.groups.empty()) {
+        RECT work{};
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+        GroupState group;
+        group.title = L"Desktop";
+        group.paths = DesktopPaths();
+        group.x = work.right - static_cast<int>(std::lround(560.0 * user_scale_)) - 60;
+        group.y = work.top + 120;
+        state.groups.push_back(std::move(group));
+        created_default = true;
+    }
+
+    for (GroupState& group : state.groups) {
+        CreateGroup(std::move(group));
+    }
+
+    if (groups_.empty()) {
+        GroupState group;
+        group.title = L"Desktop";
+        group.x = 120;
+        group.y = 120;
+        CreateGroup(std::move(group));
+        created_default = true;
+    }
+
+    if (groups_.empty()) return false;
+
+    if (created_default) Save();
+    return true;
+}
+
+int App::Run() {
+    MSG message{};
+    while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+    return static_cast<int>(message.wParam);
+}
+
+LRESULT CALLBACK App::HostProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+    App* self = reinterpret_cast<App*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (message == WM_NCCREATE) {
+        const auto create = reinterpret_cast<CREATESTRUCTW*>(lparam);
+        self = static_cast<App*>(create->lpCreateParams);
+        self->host_ = window;
+        SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    }
+    if (self) return self->HandleHost(message, wparam, lparam);
+    return DefWindowProcW(window, message, wparam, lparam);
+}
+
+bool App::CreateHost() {
+    WNDCLASSEXW window_class{};
+    window_class.cbSize = sizeof(window_class);
+    window_class.lpfnWndProc = HostProc;
+    window_class.hInstance = instance_;
+    window_class.lpszClassName = kHostClass;
+    if (!RegisterClassExW(&window_class) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+        return false;
+    }
+
+    host_ = CreateWindowExW(0, kHostClass, L"Desktop Secretary", WS_POPUP, 0, 0, 0, 0,
+                            nullptr, nullptr, instance_, this);
+    if (!host_) host_ = nullptr;
+    return host_ != nullptr;
+}
+
+void App::AddTray() {
+    tray_.cbSize = sizeof(tray_);
+    tray_.hWnd = host_;
+    tray_.uID = 1;
+    tray_.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    tray_.uCallbackMessage = kTrayMessage;
+    tray_.hIcon = LoadIconW(instance_, MAKEINTRESOURCEW(1));
+    wcscpy_s(tray_.szTip, L"Desktop Secretary");
+    tray_added_ = Shell_NotifyIconW(NIM_ADD, &tray_) != FALSE;
+}
+
+void App::RemoveTray() {
+    if (tray_added_) {
+        Shell_NotifyIconW(NIM_DELETE, &tray_);
+        tray_added_ = false;
+    }
+}
+
+void App::ShowTrayMenu() {
+    HMENU menu = CreatePopupMenu();
+    AppendMenuW(menu, MF_STRING, kTrayNewGroup, L"New group");
+    AppendMenuW(menu, MF_STRING | (groups_.empty() ? MF_GRAYED : 0), kTrayShowAll,
+                L"Show all groups");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+
+    HMENU fonts = CreatePopupMenu();
+    for (int i = 0; i < 4; ++i) {
+        AppendMenuW(fonts, MF_STRING, kFontFirst + i, kFontLabels[i]);
+        if (std::fabs(user_scale_ - kFontScales[i]) < 0.01f) {
+            CheckMenuRadioItem(fonts, kFontFirst + i, kFontFirst + i, kFontFirst + i,
+                               MF_BYCOMMAND);
+        }
+    }
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(fonts), L"Font size");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, kTrayExit, L"Exit Desktop Secretary");
+
+    POINT point{};
+    GetCursorPos(&point);
+    SetForegroundWindow(host_);
+    const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y,
+                                        0, host_, nullptr);
+    DestroyMenu(menu);
+    PostMessageW(host_, WM_NULL, 0, 0);
+
+    if (command == kTrayNewGroup) {
+        NewGroup();
+    } else if (command == kTrayShowAll) {
+        ShowAll();
+    } else if (command >= kFontFirst && command < kFontFirst + 4) {
+        SetUserScale(kFontScales[command - kFontFirst]);
+    } else if (command == kTrayExit) {
+        RequestQuit();
+    }
+}
+
+void App::ShowAll() {
+    for (std::unique_ptr<GroupWindow>& group : groups_) {
+        group->Show();
+    }
+}
+
+GroupWindow* App::CreateGroup(GroupState state) {
+    auto group = std::make_unique<GroupWindow>(*this, std::move(state));
+    if (!group->Create(instance_)) return nullptr;
+    group->Show();
+    groups_.push_back(std::move(group));
+    return groups_.back().get();
+}
+
+void App::NewGroup() {
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+
+    GroupState state;
+    state.title = L"Group " + std::to_wstring(groups_.size() + 1);
+    state.x = work.left + 140 + static_cast<int>(groups_.size()) * 36;
+    state.y = work.top + 140 + static_cast<int>(groups_.size()) * 36;
+    if (CreateGroup(std::move(state))) Save();
+}
+
+void App::SetUserScale(float scale) {
+    const float clamped = std::clamp(scale, 0.8f, 1.5f);
+    if (std::fabs(clamped - user_scale_) < 0.001f) return;
+    user_scale_ = clamped;
+    for (std::unique_ptr<GroupWindow>& group : groups_) {
+        group->ApplyUserScale(user_scale_);
+    }
+    Save();
+}
+
+void App::Save() {
+    AppState state;
+    state.scale = user_scale_;
+    state.groups.reserve(groups_.size());
+    for (const std::unique_ptr<GroupWindow>& group : groups_) {
+        if (!group->hwnd() || !IsWindow(group->hwnd())) continue;
+        GroupState captured;
+        group->Capture(captured);
+        state.groups.push_back(std::move(captured));
+    }
+    SaveState(state);
+}
+
+void App::RequestQuit() {
+    if (stopping_) return;
+    PostMessageW(host_, kQuitMessage, 0, 0);
+}
+
+void App::Shutdown() {
+    if (stopping_) return;
+    stopping_ = true;
+    Save();
+    for (std::unique_ptr<GroupWindow>& group : groups_) {
+        group->Destroy();
+    }
+    groups_.clear();
+    RemoveTray();
+    PostQuitMessage(0);
+}
+
+void App::NotifyGroupClosed(HWND window) {
+    if (stopping_ || !host_) return;
+    PostMessageW(host_, kGroupClosedMessage, reinterpret_cast<WPARAM>(window), 0);
+}
+
+LRESULT App::HandleHost(UINT message, WPARAM wparam, LPARAM lparam) {
+    switch (message) {
+    case kTrayMessage:
+        switch (LOWORD(lparam)) {
+        case WM_RBUTTONUP:
+        case WM_CONTEXTMENU:
+            ShowTrayMenu();
+            break;
+        case WM_LBUTTONDBLCLK:
+            ShowAll();
+            break;
+        default:
+            break;
+        }
+        return 0;
+
+    case kGroupClosedMessage: {
+        const HWND closed = reinterpret_cast<HWND>(wparam);
+        groups_.erase(std::remove_if(groups_.begin(), groups_.end(),
+                                     [closed](const std::unique_ptr<GroupWindow>& group) {
+                                         return group->hwnd() == closed;
+                                     }),
+                      groups_.end());
+        Save();
+        return 0;
+    }
+
+    case kQuitMessage:
+        Shutdown();
+        return 0;
+
+    default:
+        return DefWindowProcW(host_, message, wparam, lparam);
+    }
+}

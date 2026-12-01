@@ -2,7 +2,7 @@
 
 ## Direction
 
-- Native C++ (Win32 + GDI+), x64 Windows 10/11. No Godot, Electron, Node.js,
+- Native C++20 (Win32 + GDI+), x64 Windows 10/11. No Godot, Electron, Node.js,
   or scripting runtime.
 - The Godot 2.0.x app is retired. Its code and history are not part of this
   repository. Do not restore, port, or reference it.
@@ -18,11 +18,13 @@
 - No telemetry, network calls, or background services unless the task
   explicitly asks for an updater.
 
-## Code
+## Build and verify
 
-- C++20, MSVC. Keep the build usable with `prototype\gadget\build.bat` until a
-  solution/CMake build replaces it.
-- Prefer Win32 and GDI+ APIs already in use. Do not introduce new frameworks
-  without the task asking for them.
-- Verify UI changes on the real surface (launch the executable, capture the
-  window), not by reasoning alone.
+```bat
+cmake -S . -B build -G "Visual Studio 18 2026" -A x64
+cmake --build build --config Release
+```
+
+The executable is `build\Release\DesktopSecretary.exe`. Do not commit `build/`,
+temporary captures, or `%APPDATA%` state. Verify UI changes by running the
+executable and capturing the real window, then close the test instance.
