@@ -45,6 +45,8 @@ constexpr int kPlusSize = 26;
 constexpr int kStatusH = 32;
 constexpr int kCellH = 102;
 constexpr int kIcon = 44;
+constexpr float kTabMinW = 72.0f;
+constexpr float kTabArrowW = 18.0f;
 constexpr int kScrollbarSpace = 14;
 constexpr int kScrollbarMinThumb = 28;
 
@@ -840,6 +842,7 @@ void GroupWindow::LoadItems() {
         needs_save_ = true;
     }
     active_tab_ = std::clamp(initial_active_tab_, 0, static_cast<int>(tabs_.size()) - 1);
+    tab_scroll_to_active_ = true;
     selected_ = -1;
     hovered_ = -1;
     hovered_tab_ = -1;
@@ -881,7 +884,10 @@ bool GroupWindow::OnPathsDropped(const std::vector<std::wstring>& paths, POINT s
     const int drop_y =
         static_cast<int>(std::lround(static_cast<double>(client.y) / scale));
     const int hit_tab = HitTab(drop_x, drop_y);
-    if (hit_tab >= 0) active_tab_ = hit_tab;
+    if (hit_tab >= 0) {
+        active_tab_ = hit_tab;
+        tab_scroll_to_active_ = true;
+    }
     active_tab_ = std::clamp(active_tab_, 0, static_cast<int>(tabs_.size()) - 1);
     selected_ = -1;
     hovered_ = -1;
@@ -1015,6 +1021,7 @@ void GroupWindow::MoveItemToDesktop(int index) {
 
 void GroupWindow::Layout() {
     if (!hwnd_) return;
+    tab_scroll_to_active_ = true;
     RECT rect{};
     GetWindowRect(hwnd_, &rect);
     SetWindowPos(hwnd_, nullptr, rect.left, rect.top, S(card_w_ + kShadow * 2),
@@ -1128,6 +1135,15 @@ void GroupWindow::ScrollBy(int rows) {
     const int next = std::clamp(start_row + rows, 0, max_start);
     if (next == start_row) return;
     start_row = next;
+    Render();
+}
+
+void GroupWindow::ScrollTabs(int delta) {
+    if (delta == 0) return;
+    tab_scroll_to_active_ = false;
+    const int previous = tab_scroll_;
+    tab_scroll_ = std::max(0, tab_scroll_ + delta);
+    if (tab_scroll_ == previous) return;
     Render();
 }
 
@@ -1282,20 +1298,96 @@ void GroupWindow::Render() {
                         static_cast<LONG>(plus_x + kPlusSize),
                         static_cast<LONG>(plus_y + kPlusSize)};
     tab_hits_.assign(tabs_.size(), RECT{});
+    tab_scroll_left_hit_ = RECT{};
+    tab_scroll_right_hit_ = RECT{};
 
+    const int tab_count = static_cast<int>(tabs_.size());
     const float tabs_left = card.left + 14.0f;
     const float tabs_right = plus_x - 8.0f;
     const float tabs_available = std::max(0.0f, tabs_right - tabs_left);
-    const size_t tab_count = tabs_.size();
-    const float tab_w =
-        tab_count == 0
-            ? 0.0f
-            : std::max(24.0f, (tabs_available - kTabGap * (tab_count - 1)) /
-                                   static_cast<float>(tab_count));
+    float tab_w = 0.0f;
+    int first_tab = 0;
+    int visible_tabs = 0;
+    float tab_area_left = tabs_left;
+    float tab_area_right = tabs_right;
+    bool overflow = false;
 
-    float tab_x = tabs_left;
-    for (size_t i = 0; i < tabs_.size(); ++i) {
-        if (tab_x + tab_w > tabs_right + 0.5f) break;
+    if (tab_count > 0) {
+        const float fit_width =
+            (tabs_available - kTabGap * (tab_count - 1)) / static_cast<float>(tab_count);
+        overflow = fit_width < kTabMinW;
+        if (!overflow) {
+            tab_w = std::max(0.0f, fit_width);
+            visible_tabs = tab_count;
+            tab_scroll_ = 0;
+            tab_scroll_to_active_ = false;
+        } else {
+            tab_area_left = tabs_left + kTabArrowW + kTabGap;
+            tab_area_right = tabs_right - kTabArrowW - kTabGap;
+            const float visible_width = std::max(0.0f, tab_area_right - tab_area_left);
+            visible_tabs = std::max(
+                1, static_cast<int>((visible_width + kTabGap) / (kTabMinW + kTabGap)));
+            visible_tabs = std::min(visible_tabs, tab_count);
+            tab_w = visible_tabs == 1 ? std::min(kTabMinW, visible_width) : kTabMinW;
+
+            const int max_scroll = std::max(0, tab_count - visible_tabs);
+            if (tab_scroll_to_active_) {
+                if (active_tab_ < tab_scroll_) {
+                    tab_scroll_ = active_tab_;
+                } else if (active_tab_ >= tab_scroll_ + visible_tabs) {
+                    tab_scroll_ = active_tab_ - visible_tabs + 1;
+                }
+                tab_scroll_to_active_ = false;
+            }
+            tab_scroll_ = std::clamp(tab_scroll_, 0, max_scroll);
+            first_tab = tab_scroll_;
+
+            tab_scroll_left_hit_ = RECT{
+                static_cast<LONG>(tabs_left), static_cast<LONG>(tab_top),
+                static_cast<LONG>(tabs_left + kTabArrowW),
+                static_cast<LONG>(tab_top + kTabHeight)};
+            tab_scroll_right_hit_ = RECT{
+                static_cast<LONG>(tabs_right - kTabArrowW), static_cast<LONG>(tab_top),
+                static_cast<LONG>(tabs_right), static_cast<LONG>(tab_top + kTabHeight)};
+
+            const bool can_scroll_left = tab_scroll_ > 0;
+            const bool can_scroll_right = tab_scroll_ + visible_tabs < tab_count;
+            const auto draw_arrow = [&](const RECT& hit, bool enabled, bool right) {
+                auto arrow_fill = solid(Color(255, 255, 255, enabled ? 12 : 4));
+                if (arrow_fill) {
+                    target->FillRoundedRectangle(
+                        rounded(D2D1::RectF(static_cast<float>(hit.left),
+                                            static_cast<float>(hit.top),
+                                            static_cast<float>(hit.right),
+                                            static_cast<float>(hit.bottom)),
+                                4),
+                        arrow_fill.Get());
+                }
+                auto arrow_ink = solid(enabled ? Color(243, 243, 243) : Color(90, 90, 90));
+                if (arrow_ink) {
+                    const float mid_x = (hit.left + hit.right) / 2.0f;
+                    const float mid_y = (hit.top + hit.bottom) / 2.0f;
+                    const float dx = right ? 2.0f : -2.0f;
+                    target->DrawLine(D2D1::Point2F(mid_x - dx, mid_y - 4.0f),
+                                     D2D1::Point2F(mid_x + dx, mid_y), arrow_ink.Get(),
+                                     1.5f);
+                    target->DrawLine(D2D1::Point2F(mid_x + dx, mid_y),
+                                     D2D1::Point2F(mid_x - dx, mid_y + 4.0f),
+                                     arrow_ink.Get(), 1.5f);
+                }
+            };
+            draw_arrow(tab_scroll_left_hit_, can_scroll_left, false);
+            draw_arrow(tab_scroll_right_hit_, can_scroll_right, true);
+        }
+    } else {
+        tab_scroll_ = 0;
+        tab_scroll_to_active_ = false;
+    }
+
+    float tab_x = tab_area_left;
+    for (int visible_index = 0; visible_index < visible_tabs; ++visible_index) {
+        const size_t i = static_cast<size_t>(first_tab + visible_index);
+        if (i >= tabs_.size()) break;
 
         tab_hits_[i] = RECT{static_cast<LONG>(tab_x), static_cast<LONG>(tab_top),
                             static_cast<LONG>(tab_x + tab_w),
@@ -1686,6 +1778,7 @@ void GroupWindow::AddTab() {
     tab.folder = CreateTabFolder();
     tabs_.push_back(std::move(tab));
     active_tab_ = static_cast<int>(tabs_.size()) - 1;
+    tab_scroll_to_active_ = true;
     selected_ = -1;
     hovered_ = -1;
     hovered_tab_ = -1;
@@ -1735,6 +1828,7 @@ void GroupWindow::CloseTab(int index) {
     } else if (active_tab_ > index) {
         --active_tab_;
     }
+    tab_scroll_to_active_ = true;
     selected_ = -1;
     hovered_ = -1;
     hovered_tab_ = -1;
@@ -1746,6 +1840,7 @@ void GroupWindow::CloseTab(int index) {
 void GroupWindow::SwitchTab(int index) {
     if (index < 0 || index >= static_cast<int>(tabs_.size()) || index == active_tab_) return;
     active_tab_ = index;
+    tab_scroll_to_active_ = true;
     selected_ = -1;
     hovered_ = -1;
     hovered_tab_ = index;
@@ -1824,6 +1919,7 @@ void GroupWindow::UpdateResize(POINT cursor) {
 
     card_w_ = new_w;
     card_h_ = new_h;
+    tab_scroll_to_active_ = true;
     SetWindowPos(hwnd_, nullptr, window_left, window_top, width, height,
                  SWP_NOZORDER | SWP_NOACTIVATE);
     Render();
@@ -1831,6 +1927,7 @@ void GroupWindow::UpdateResize(POINT cursor) {
 
 void GroupWindow::ApplyUserScale(float scale) {
     user_scale_ = std::clamp(scale, 0.8f, 1.5f);
+    tab_scroll_to_active_ = true;
     Layout();
     Render();
 }
@@ -1872,6 +1969,14 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             GetWindowRect(hwnd_, &resize_window_);
             resize_card_w_ = card_w_;
             resize_card_h_ = card_h_;
+            return 0;
+        }
+        if (Contains(tab_scroll_left_hit_, x, y)) {
+            ScrollTabs(-1);
+            return 0;
+        }
+        if (Contains(tab_scroll_right_hit_, x, y)) {
+            ScrollTabs(1);
             return 0;
         }
         if (HitAddTab(x, y)) {
@@ -2167,6 +2272,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         const int target_index = FindTabByFolder(result->folder);
         if (target_index >= 0) {
             active_tab_ = target_index;
+            tab_scroll_to_active_ = true;
             selected_ = -1;
             hovered_ = -1;
             hovered_tab_ = target_index;

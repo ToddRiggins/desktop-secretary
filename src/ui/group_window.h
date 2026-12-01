@@ -91,6 +91,7 @@ private:
     void CloseTab(int index);
     void SwitchTab(int index);
     void ScrollBy(int rows);
+    void ScrollTabs(int delta);
     int MaxStartRow() const;
     int Columns() const;
     int Rows() const;
@@ -141,6 +142,10 @@ private:
     bool hovered_add_ = false;
     std::vector<RECT> tab_hits_;
     RECT add_tab_hit_{};
+    RECT tab_scroll_left_hit_{};
+    RECT tab_scroll_right_hit_{};
+    int tab_scroll_ = 0;
+    bool tab_scroll_to_active_ = true;
     RECT scrollbar_track_{};
     RECT scrollbar_thumb_{};
     bool dragging_scroll_ = false;
