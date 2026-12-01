@@ -100,6 +100,14 @@ AppState LoadState() {
             continue;
         }
 
+        if (line.rfind(L"ignored_folder\t", 0) == 0) {
+            const std::vector<std::wstring> fields = Split(line, L'\t');
+            if (fields.size() >= 2 && !fields[1].empty()) {
+                state.ignored_folders.push_back(fields[1]);
+            }
+            continue;
+        }
+
         const bool closed_group = line.rfind(L"closed_group\t", 0) == 0;
         if (closed_group || line.rfind(L"group\t", 0) == 0) {
             const std::vector<std::wstring> fields = Split(line, L'\t');
@@ -198,6 +206,7 @@ bool SaveState(const AppState& state) {
             for (const std::wstring& item : tab.paths) reserve += item.size() + 1;
         }
     }
+    for (const std::wstring& folder : state.ignored_folders) reserve += folder.size() + 20;
     for (const GroupState& group : state.closed_groups) {
         reserve += group.title.size() + 64;
         for (const TabState& tab : group.tabs) {
@@ -213,6 +222,11 @@ bool SaveState(const AppState& state) {
     swprintf_s(line, L"scale=%.2f\r\n", std::clamp(state.scale, 0.8f, 1.5f));
     text += line;
     text += state.snap ? L"snap=1\r\n" : L"snap=0\r\n";
+    for (const std::wstring& folder : state.ignored_folders) {
+        text += L"ignored_folder\t";
+        text += folder;
+        text += L"\r\n";
+    }
 
     const auto append_tab = [&text](const TabState& tab, const wchar_t* tag) {
         text += tag;

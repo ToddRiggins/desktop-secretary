@@ -6,6 +6,7 @@
 
 #include "core/app_paths.h"
 #include "core/desktop.h"
+#include "core/strings.h"
 #include "core/version.h"
 #include "ui/group_window.h"
 #include "ui/settings_dialog.h"
@@ -59,6 +60,7 @@ bool App::Init() {
     user_scale_ = std::clamp(state.scale, 0.8f, 1.5f);
     snap_enabled_ = state.snap;
     closed_groups_ = std::move(state.closed_groups);
+    ignored_folders_ = std::move(state.ignored_folders);
 
     if (!CreateHost()) return false;
     AddTray();
@@ -96,9 +98,10 @@ bool App::Init() {
         created_default = true;
     }
 
+    const bool recovered = RecoverOrphanedTabs();
     if (groups_.empty() && closed_groups_.empty()) return false;
 
-    bool needs_save = created_default;
+    bool needs_save = created_default || recovered;
     for (const std::unique_ptr<GroupWindow>& group : groups_) {
         if (group->needs_save()) needs_save = true;
     }
@@ -250,8 +253,88 @@ void App::DeleteClosedGroup(size_t index) {
                     MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) {
         return;
     }
+    const GroupState& group = closed_groups_[index];
+    const auto remember = [this](const std::wstring& folder) {
+        if (folder.empty()) return;
+        for (const std::wstring& known : ignored_folders_) {
+            if (SamePath(known, folder)) return;
+        }
+        ignored_folders_.push_back(folder);
+    };
+    for (const TabState& tab : group.tabs) remember(tab.folder);
+    for (const TabState& tab : group.closed_tabs) remember(tab.folder);
+
     closed_groups_.erase(closed_groups_.begin() + static_cast<ptrdiff_t>(index));
     Save();
+}
+
+bool App::RecoverOrphanedTabs() {
+    const std::wstring local = LocalAppDataFolder();
+    if (local.empty()) return false;
+    const std::wstring root = local + L"\\Groups";
+    if (!IsDirectory(root)) return false;
+
+    std::vector<std::wstring> known = ignored_folders_;
+    const auto remember = [&known](const std::wstring& folder) {
+        if (folder.empty()) return;
+        for (const std::wstring& item : known) {
+            if (SamePath(item, folder)) return;
+        }
+        known.push_back(folder);
+    };
+    for (const GroupState& group : closed_groups_) {
+        for (const TabState& tab : group.tabs) remember(tab.folder);
+        for (const TabState& tab : group.closed_tabs) remember(tab.folder);
+    }
+    for (const std::unique_ptr<GroupWindow>& group : groups_) {
+        if (!group->hwnd() || !IsWindow(group->hwnd())) continue;
+        GroupState captured;
+        group->Capture(captured);
+        for (const TabState& tab : captured.tabs) remember(tab.folder);
+        for (const TabState& tab : captured.closed_tabs) remember(tab.folder);
+    }
+
+    std::vector<std::wstring> orphans;
+    WIN32_FIND_DATAW data{};
+    HANDLE find = FindFirstFileW((root + L"\\*").c_str(), &data);
+    if (find == INVALID_HANDLE_VALUE) return false;
+    do {
+        if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) continue;
+        if (wcscmp(data.cFileName, L".") == 0 || wcscmp(data.cFileName, L"..") == 0) {
+            continue;
+        }
+        const std::wstring folder = root + L"\\" + data.cFileName;
+        bool is_known = false;
+        for (const std::wstring& item : known) {
+            if (SamePath(item, folder)) {
+                is_known = true;
+                break;
+            }
+        }
+        if (!is_known) orphans.push_back(folder);
+    } while (FindNextFileW(find, &data));
+    FindClose(find);
+    if (orphans.empty()) return false;
+
+    std::sort(orphans.begin(), orphans.end(), [](const std::wstring& a, const std::wstring& b) {
+        return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_LESS_THAN;
+    });
+
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    GroupState group;
+    group.title = L"Recovered";
+    group.x = work.left + 160 + static_cast<int>(groups_.size()) * 36;
+    group.y = work.top + 140 + static_cast<int>(groups_.size()) * 36;
+    group.active_tab = 0;
+    for (size_t i = 0; i < orphans.size(); ++i) {
+        TabState tab;
+        tab.title = L"Recovered " + std::to_wstring(i + 1);
+        tab.folder = orphans[i];
+        group.tabs.push_back(std::move(tab));
+    }
+    if (!CreateGroup(std::move(group), false)) return false;
+    return true;
 }
 
 void App::AppendGroupsMenu(HMENU menu, HWND exclude) const {
@@ -512,6 +595,8 @@ void App::Save() {
     state.snap = snap_enabled_;
     state.closed_groups.reserve(closed_groups_.size());
     state.closed_groups = closed_groups_;
+    state.ignored_folders.reserve(ignored_folders_.size());
+    state.ignored_folders = ignored_folders_;
     state.groups.reserve(groups_.size());
     for (const std::unique_ptr<GroupWindow>& group : groups_) {
         if (!group->hwnd() || !IsWindow(group->hwnd())) continue;

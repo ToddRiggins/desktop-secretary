@@ -59,6 +59,7 @@ private:
     void ShowGroup(size_t index);
     void ReopenGroup(size_t index);
     void DeleteClosedGroup(size_t index);
+    bool RecoverOrphanedTabs();
     GroupWindow* CreateGroup(GroupState state, bool activate = false);
     void Shutdown();
 
@@ -67,6 +68,7 @@ private:
     NOTIFYICONDATAW tray_{};
     std::vector<std::unique_ptr<GroupWindow>> groups_;
     std::vector<GroupState> closed_groups_;
+    std::vector<std::wstring> ignored_folders_;
     float user_scale_ = 1.15f;
     bool snap_enabled_ = true;
     bool tray_added_ = false;

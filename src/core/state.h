@@ -25,6 +25,7 @@ struct AppState {
     bool snap = true;
     std::vector<GroupState> groups;
     std::vector<GroupState> closed_groups;
+    std::vector<std::wstring> ignored_folders;
 };
 
 std::wstring StateFilePath();
