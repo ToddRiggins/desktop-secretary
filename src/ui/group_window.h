@@ -44,6 +44,14 @@ public:
     void PruneMissingItems();
 
 private:
+    enum class SortMode {
+        Name,
+        NameDescending,
+        Modified,
+        Type,
+        Size,
+    };
+
     struct Item {
         std::wstring path;
         std::wstring name;
@@ -63,6 +71,9 @@ private:
         std::wstring folder;
         std::vector<Item> items;
         int start_row = 0;
+        std::wstring filter;
+        std::vector<int> order;
+        SortMode sort_mode = SortMode::Name;
     };
 
     struct MoveJournalEntry {
@@ -110,6 +121,15 @@ private:
     void ScrollBy(int rows);
     void ScrollTabs(int delta);
     bool UpdateHoverFromCursor();
+    void RebuildOrder(Tab& tab);
+    void FilterTab();
+    void ClearFilter();
+    void SortTab(SortMode mode);
+    bool IsSelectedPath(const std::wstring& path) const;
+    void ClearSelection();
+    void SelectOnly(int index);
+    void ToggleSelection(int index);
+    void SelectRange(int index);
     int MaxStartRow() const;
     int Columns() const;
     int Rows() const;
@@ -158,6 +178,8 @@ private:
     int resize_card_h_ = 0;
     int selected_ = -1;
     int hovered_ = -1;
+    std::vector<std::wstring> selected_paths_;
+    std::wstring selection_anchor_;
     int hovered_tab_ = -1;
     bool hovered_add_ = false;
     std::vector<RECT> tab_hits_;

@@ -64,6 +64,13 @@ constexpr UINT kMenuAbout = 12;
 constexpr UINT kMenuCheckUpdates = 13;
 constexpr UINT kMenuUndo = 14;
 constexpr UINT kMenuRevealLast = 15;
+constexpr UINT kMenuSortName = 16;
+constexpr UINT kMenuSortNameDescending = 17;
+constexpr UINT kMenuSortModified = 18;
+constexpr UINT kMenuSortType = 19;
+constexpr UINT kMenuSortSize = 20;
+constexpr UINT kMenuFilter = 21;
+constexpr UINT kMenuClearFilter = 22;
 constexpr UINT kHiddenTabFirst = 5000;
 constexpr UINT kTabRename = 200;
 constexpr UINT kTabNew = 201;
@@ -511,6 +518,7 @@ struct RenameState {
     HWND edit = nullptr;
     bool accepted = false;
     bool closed = false;
+    bool allow_empty = false;
 };
 
 WNDPROC g_edit_proc = nullptr;
@@ -547,6 +555,13 @@ LRESULT CALLBACK RenameProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
             std::wstring value = buffer;
             const size_t first = value.find_first_not_of(L" \t\r\n");
             if (first == std::wstring::npos) {
+                if (state->allow_empty) {
+                    state->value.clear();
+                    state->accepted = true;
+                    state->closed = true;
+                    DestroyWindow(window);
+                    return 0;
+                }
                 MessageBoxW(window, L"Tab names cannot be empty. Enter a name or choose Cancel.",
                             L"Desktop Secretary", MB_OK | MB_ICONINFORMATION);
                 SetFocus(state->edit);
@@ -576,7 +591,8 @@ LRESULT CALLBACK RenameProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
     return DefWindowProcW(window, message, wparam, lparam);
 }
 
-bool PromptText(HWND owner, const wchar_t* caption, std::wstring& name) {
+bool PromptText(HWND owner, const wchar_t* caption, std::wstring& name,
+                bool allow_empty = false) {
     static ATOM atom = 0;
     if (atom == 0) {
         WNDCLASSEXW window_class{};
@@ -592,6 +608,7 @@ bool PromptText(HWND owner, const wchar_t* caption, std::wstring& name) {
 
     RenameState state;
     state.value = name;
+    state.allow_empty = allow_empty;
 
     const UINT dpi = GetDpiForWindow(owner);
     const float scale = static_cast<float>(dpi) / 96.0f;
@@ -896,6 +913,7 @@ void GroupWindow::LoadItems() {
             item.icon_available = present;
             tab.items.push_back(std::move(item));
         }
+        RebuildOrder(tab);
         tabs_.push_back(std::move(tab));
     }
     pending_tabs_.clear();
@@ -911,7 +929,7 @@ void GroupWindow::LoadItems() {
     }
     active_tab_ = std::clamp(initial_active_tab_, 0, static_cast<int>(tabs_.size()) - 1);
     tab_scroll_to_active_ = true;
-    selected_ = -1;
+    ClearSelection();
     hovered_ = -1;
     hovered_tab_ = -1;
     hovered_add_ = false;
@@ -928,11 +946,12 @@ void GroupWindow::AddItemPathToTab(Tab& tab, const std::wstring& path) {
     item.name = FileNameOf(path);
     item.icon_available = true;
     tab.items.push_back(std::move(item));
+    RebuildOrder(tab);
 }
 
 void GroupWindow::AddItemPath(const std::wstring& path) {
     AddItemPathToTab(ActiveTab(), path);
-    selected_ = -1;
+    ClearSelection();
     hovered_ = -1;
 }
 
@@ -957,7 +976,7 @@ bool GroupWindow::OnPathsDropped(const std::vector<std::wstring>& paths, POINT s
         tab_scroll_to_active_ = true;
     }
     active_tab_ = std::clamp(active_tab_, 0, static_cast<int>(tabs_.size()) - 1);
-    selected_ = -1;
+    ClearSelection();
     hovered_ = -1;
     hovered_tab_ = active_tab_;
     hovered_add_ = false;
@@ -1029,7 +1048,8 @@ void GroupWindow::PruneMissingItems() {
     }
     if (!changed) return;
 
-    selected_ = -1;
+    for (Tab& tab : tabs_) RebuildOrder(tab);
+    ClearSelection();
     hovered_ = -1;
     Render();
 }
@@ -1082,7 +1102,8 @@ void GroupWindow::MoveItemToDesktop(int index) {
 
     if (items[index].d2d_icon) items[index].d2d_icon->Release();
     items.erase(items.begin() + index);
-    selected_ = -1;
+    RebuildOrder(ActiveTab());
+    ClearSelection();
     hovered_ = -1;
     app_.NotifyFilesMoved();
     Render();
@@ -1128,6 +1149,33 @@ void GroupWindow::RevealLastMove() const {
     const std::wstring arguments = L"/select,\"" + destination + L"\"";
     ShellExecuteW(hwnd_, L"open", L"explorer.exe", arguments.c_str(), nullptr,
                   SW_SHOWNORMAL);
+}
+
+void GroupWindow::FilterTab() {
+    std::wstring filter = ActiveTab().filter;
+    if (!PromptText(hwnd_, L"Filter tab", filter, true)) return;
+    ActiveTab().filter = filter;
+    ClearSelection();
+    RebuildOrder(ActiveTab());
+    ActiveTab().start_row = 0;
+    Render();
+}
+
+void GroupWindow::ClearFilter() {
+    if (ActiveTab().filter.empty()) return;
+    ActiveTab().filter.clear();
+    ClearSelection();
+    RebuildOrder(ActiveTab());
+    ActiveTab().start_row = 0;
+    Render();
+}
+
+void GroupWindow::SortTab(SortMode mode) {
+    ActiveTab().sort_mode = mode;
+    ClearSelection();
+    RebuildOrder(ActiveTab());
+    ActiveTab().start_row = 0;
+    Render();
 }
 
 void GroupWindow::Layout() {
@@ -1252,8 +1300,176 @@ int GroupWindow::Rows() const {
 }
 
 int GroupWindow::MaxStartRow() const {
-    const int total_rows = (static_cast<int>(Items().size()) + Columns() - 1) / Columns();
+    const int total_rows =
+        (static_cast<int>(ActiveTab().order.size()) + Columns() - 1) / Columns();
     return std::max(0, total_rows - Rows());
+}
+
+namespace {
+
+bool NameContains(const std::wstring& name, const std::wstring& filter) {
+    if (filter.empty()) return true;
+    if (name.size() < filter.size()) return false;
+    for (size_t i = 0; i + filter.size() <= name.size(); ++i) {
+        if (CompareStringOrdinal(name.c_str() + i, static_cast<int>(filter.size()),
+                                 filter.c_str(), static_cast<int>(filter.size()), TRUE) ==
+            CSTR_EQUAL) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int CompareNames(const std::wstring& a, const std::wstring& b) {
+    const int result = CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE);
+    return result == CSTR_LESS_THAN ? -1 : (result == CSTR_GREATER_THAN ? 1 : 0);
+}
+
+}  // namespace
+
+void GroupWindow::RebuildOrder(Tab& tab) {
+    tab.order.clear();
+    tab.order.reserve(tab.items.size());
+    for (int i = 0; i < static_cast<int>(tab.items.size()); ++i) {
+        if (NameContains(tab.items[i].name, tab.filter)) tab.order.push_back(i);
+    }
+
+    const auto extension = [](const std::wstring& name) {
+        const size_t dot = name.find_last_of(L'.');
+        if (dot == std::wstring::npos || dot == 0) return std::wstring();
+        return name.substr(dot + 1);
+    };
+    const auto modified = [](const Item& item, FILETIME& time) {
+        WIN32_FILE_ATTRIBUTE_DATA data{};
+        if (GetFileAttributesExW(item.path.c_str(), GetFileExInfoStandard, &data)) {
+            time = data.ftLastWriteTime;
+        } else {
+            time.dwLowDateTime = 0;
+            time.dwHighDateTime = 0;
+        }
+    };
+
+    std::stable_sort(tab.order.begin(), tab.order.end(),
+                     [&](int left_index, int right_index) {
+                         const Item& left = tab.items[left_index];
+                         const Item& right = tab.items[right_index];
+                         switch (tab.sort_mode) {
+                         case SortMode::Name:
+                             return CompareNames(left.name, right.name) < 0;
+                         case SortMode::NameDescending:
+                             return CompareNames(left.name, right.name) > 0;
+                         case SortMode::Modified: {
+                             FILETIME left_time{};
+                             FILETIME right_time{};
+                             modified(left, left_time);
+                             modified(right, right_time);
+                             const int result = CompareFileTime(&left_time, &right_time);
+                             return result == -1 ||
+                                    (result == 0 && CompareNames(left.name, right.name) < 0);
+                         }
+                         case SortMode::Type: {
+                             const int result =
+                                 CompareNames(extension(left.name), extension(right.name));
+                             return result < 0 ||
+                                    (result == 0 && CompareNames(left.name, right.name) < 0);
+                         }
+                         case SortMode::Size: {
+                             WIN32_FILE_ATTRIBUTE_DATA left_data{};
+                             WIN32_FILE_ATTRIBUTE_DATA right_data{};
+                             GetFileAttributesExW(left.path.c_str(), GetFileExInfoStandard,
+                                                  &left_data);
+                             GetFileAttributesExW(right.path.c_str(), GetFileExInfoStandard,
+                                                  &right_data);
+                             const ULARGE_INTEGER left_size{left_data.nFileSizeLow,
+                                                            left_data.nFileSizeHigh};
+                             const ULARGE_INTEGER right_size{right_data.nFileSizeLow,
+                                                             right_data.nFileSizeHigh};
+                             if (left_size.QuadPart != right_size.QuadPart) {
+                                 return left_size.QuadPart < right_size.QuadPart;
+                             }
+                             return CompareNames(left.name, right.name) < 0;
+                         }
+                         }
+                         return false;
+                     });
+}
+
+bool GroupWindow::IsSelectedPath(const std::wstring& path) const {
+    for (const std::wstring& selected : selected_paths_) {
+        if (SamePath(selected, path)) return true;
+    }
+    return false;
+}
+
+void GroupWindow::ClearSelection() {
+    selected_paths_.clear();
+    selection_anchor_.clear();
+    selected_ = -1;
+}
+
+void GroupWindow::SelectOnly(int index) {
+    const std::vector<Item>& items = Items();
+    if (index < 0 || index >= static_cast<int>(items.size())) return;
+    ClearSelection();
+    selected_paths_.push_back(items[index].path);
+    selection_anchor_ = items[index].path;
+    selected_ = index;
+}
+
+void GroupWindow::ToggleSelection(int index) {
+    const std::vector<Item>& items = Items();
+    if (index < 0 || index >= static_cast<int>(items.size())) return;
+    const std::wstring& path = items[index].path;
+    for (size_t i = 0; i < selected_paths_.size(); ++i) {
+        if (SamePath(selected_paths_[i], path)) {
+            selected_paths_.erase(selected_paths_.begin() + static_cast<ptrdiff_t>(i));
+            if (SamePath(selection_anchor_, path)) selection_anchor_.clear();
+            if (selected_ == index) {
+                selected_ = -1;
+                if (!selected_paths_.empty()) {
+                    for (int j = 0; j < static_cast<int>(items.size()); ++j) {
+                        if (SamePath(items[j].path, selected_paths_.front())) {
+                            selected_ = j;
+                            break;
+                        }
+                    }
+                }
+            }
+            return;
+        }
+    }
+    selected_paths_.push_back(path);
+    selection_anchor_ = path;
+    selected_ = index;
+}
+
+void GroupWindow::SelectRange(int index) {
+    const Tab& tab = ActiveTab();
+    if (index < 0 || index >= static_cast<int>(tab.items.size()) || selection_anchor_.empty()) {
+        SelectOnly(index);
+        return;
+    }
+
+    int anchor_pos = -1;
+    int target_pos = -1;
+    for (int i = 0; i < static_cast<int>(tab.order.size()); ++i) {
+        const Item& item = tab.items[tab.order[i]];
+        if (SamePath(item.path, selection_anchor_)) anchor_pos = i;
+        if (tab.order[i] == index) target_pos = i;
+    }
+    if (anchor_pos < 0 || target_pos < 0) {
+        SelectOnly(index);
+        return;
+    }
+
+    selected_paths_.clear();
+    const int first = std::min(anchor_pos, target_pos);
+    const int last = std::max(anchor_pos, target_pos);
+    selected_paths_.reserve(static_cast<size_t>(last - first + 1));
+    for (int i = first; i <= last; ++i) {
+        selected_paths_.push_back(tab.items[tab.order[i]].path);
+    }
+    selected_ = index;
 }
 
 bool GroupWindow::UpdateHoverFromCursor() {
@@ -1450,6 +1666,7 @@ void GroupWindow::Render() {
     auto muted_brush = solid(Color(166, 166, 166));
 
     std::vector<Item>& items = Items();
+    const std::vector<int>& order = ActiveTab().order;
     int& start_row = ActiveTab().start_row;
 
     const float tab_top = card.top + (kHeaderH - kTabHeight) / 2.0f;
@@ -1595,7 +1812,7 @@ void GroupWindow::Render() {
 
     columns_ = Columns();
     rows_ = Rows();
-    const int count = static_cast<int>(items.size());
+    const int count = static_cast<int>(order.size());
     const int total_rows = (count + columns_ - 1) / columns_;
     const int max_start = std::max(0, total_rows - rows_);
     start_row = std::clamp(start_row, 0, max_start);
@@ -1603,7 +1820,9 @@ void GroupWindow::Render() {
     const int shown = std::min(columns_ * rows_, count - start);
 
     if (count == 0) {
-        const std::wstring empty = L"Drop files or folders here";
+        const std::wstring empty = ActiveTab().filter.empty()
+                                       ? L"Drop files or folders here"
+                                       : L"No matching items";
         if (muted_brush && renderer_->empty_format) {
             target->DrawText(empty.c_str(), static_cast<UINT32>(empty.size()),
                              renderer_->empty_format.Get(),
@@ -1620,7 +1839,8 @@ void GroupWindow::Render() {
             columns_;
 
         for (int i = 0; i < shown; ++i) {
-            Item& item = items[start + i];
+            if (start + i >= static_cast<int>(order.size())) break;
+            Item& item = items[order[start + i]];
             const int column = i % columns_;
             const int row = i / columns_;
             const float cell_x = grid_left + column * cell_width;
@@ -1630,9 +1850,10 @@ void GroupWindow::Render() {
                                static_cast<LONG>(cell_y) + 98};
             item.hit = cell;
 
-            if (start + i == selected_ || start + i == hovered_) {
+            const bool selected = IsSelectedPath(item.path);
+            if (selected || start + i == hovered_) {
                 auto highlight = solid(Color(
-                    255, 255, 255, static_cast<BYTE>((start + i == selected_) ? 40 : 18)));
+                    255, 255, 255, static_cast<BYTE>(selected ? 40 : 18)));
                 if (highlight) {
                     target->FillRoundedRectangle(
                         rounded(D2D1::RectF(cell_x, cell_y, cell_x + cell_width, cell_y + 96),
@@ -1776,7 +1997,11 @@ void GroupWindow::Render() {
         } else {
             swprintf_s(right_text, L"%d item%s", count, count == 1 ? L"" : L"s");
         }
-        const std::wstring right_string = right_text;
+        std::wstring right_string = right_text;
+        if (!ActiveTab().filter.empty()) {
+            right_string += L" · Filter: ";
+            right_string += ActiveTab().filter;
+        }
         target->DrawText(
             right_string.c_str(), static_cast<UINT32>(right_string.size()),
             renderer_->status_right_format.Get(),
@@ -1811,6 +2036,7 @@ void GroupWindow::ShowMenu(POINT screen) {
     const int hit = HitItem(static_cast<int>(std::lround(static_cast<double>(client.x) / scale)),
                             static_cast<int>(std::lround(static_cast<double>(client.y) / scale)));
     if (hit >= 0) {
+        if (!IsSelectedPath(Items()[hit].path)) SelectOnly(hit);
         selected_ = hit;
         Render();
     }
@@ -1821,6 +2047,23 @@ void GroupWindow::ShowMenu(POINT screen) {
     AppendMenuW(menu, item_flags, kMenuCopyPath, L"Copy path");
     AppendMenuW(menu, item_flags, kMenuReveal, L"Show in Explorer");
     AppendMenuW(menu, item_flags, kMenuMoveDesktop, L"Move to Desktop");
+    HMENU sorts = CreatePopupMenu();
+    AppendMenuW(sorts, MF_STRING, kMenuSortName, L"Name");
+    AppendMenuW(sorts, MF_STRING, kMenuSortNameDescending, L"Name (descending)");
+    AppendMenuW(sorts, MF_STRING, kMenuSortModified, L"Modified");
+    AppendMenuW(sorts, MF_STRING, kMenuSortType, L"Type");
+    AppendMenuW(sorts, MF_STRING, kMenuSortSize, L"Size");
+    const UINT sort_commands[] = {kMenuSortName, kMenuSortNameDescending,
+                                  kMenuSortModified, kMenuSortType, kMenuSortSize};
+    const int sort_index = static_cast<int>(ActiveTab().sort_mode);
+    if (sort_index >= 0 && sort_index < 5) {
+        CheckMenuRadioItem(sorts, sort_commands[sort_index], sort_commands[sort_index],
+                           sort_commands[sort_index], MF_BYCOMMAND);
+    }
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(sorts), L"Sort by");
+    AppendMenuW(menu, MF_STRING, kMenuFilter, L"Filter...");
+    AppendMenuW(menu, MF_STRING | (ActiveTab().filter.empty() ? MF_GRAYED : 0),
+                kMenuClearFilter, L"Clear filter");
     const UINT journal_flags =
         MF_STRING | ((!move_journal_.empty() && pending_operations_ == 0) ? MF_ENABLED
                                                                           : MF_GRAYED);
@@ -1886,6 +2129,27 @@ void GroupWindow::ShowMenu(POINT screen) {
         break;
     case kMenuMoveDesktop:
         MoveItemToDesktop(hit);
+        break;
+    case kMenuSortName:
+        SortTab(SortMode::Name);
+        break;
+    case kMenuSortNameDescending:
+        SortTab(SortMode::NameDescending);
+        break;
+    case kMenuSortModified:
+        SortTab(SortMode::Modified);
+        break;
+    case kMenuSortType:
+        SortTab(SortMode::Type);
+        break;
+    case kMenuSortSize:
+        SortTab(SortMode::Size);
+        break;
+    case kMenuFilter:
+        FilterTab();
+        break;
+    case kMenuClearFilter:
+        ClearFilter();
         break;
     case kMenuUndo:
         UndoLastMove();
@@ -1965,7 +2229,7 @@ void GroupWindow::AddTab() {
     tabs_.push_back(std::move(tab));
     active_tab_ = static_cast<int>(tabs_.size()) - 1;
     tab_scroll_to_active_ = true;
-    selected_ = -1;
+    ClearSelection();
     hovered_ = -1;
     hovered_tab_ = -1;
     hovered_add_ = false;
@@ -2019,7 +2283,7 @@ void GroupWindow::CloseTab(int index) {
         --active_tab_;
     }
     tab_scroll_to_active_ = true;
-    selected_ = -1;
+    ClearSelection();
     hovered_ = -1;
     hovered_tab_ = -1;
     hovered_add_ = false;
@@ -2070,11 +2334,12 @@ void GroupWindow::ReopenClosedTab(int index) {
         tab.items.push_back(std::move(item));
     }
 
+    RebuildOrder(tab);
     tabs_.push_back(std::move(tab));
     closed_tabs_.erase(closed_tabs_.begin() + static_cast<ptrdiff_t>(index));
     active_tab_ = static_cast<int>(tabs_.size()) - 1;
     tab_scroll_to_active_ = true;
-    selected_ = -1;
+    ClearSelection();
     hovered_ = -1;
     hovered_tab_ = -1;
     hovered_add_ = false;
@@ -2086,7 +2351,7 @@ void GroupWindow::SwitchTab(int index) {
     if (index < 0 || index >= static_cast<int>(tabs_.size()) || index == active_tab_) return;
     active_tab_ = index;
     tab_scroll_to_active_ = true;
-    selected_ = -1;
+    ClearSelection();
     hovered_ = -1;
     hovered_tab_ = index;
     hovered_add_ = false;
@@ -2245,12 +2510,19 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         }
         const int hit = HitItem(x, y);
         if (hit >= 0) {
-            selected_ = hit;
+            if ((GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+                ToggleSelection(hit);
+            } else if ((GetKeyState(VK_SHIFT) & 0x8000) != 0) {
+                SelectRange(hit);
+            } else {
+                SelectOnly(hit);
+            }
             pressed_item_ = hit;
             press_point_ = POINT{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
             item_drag_armed_ = true;
             Render();
         } else {
+            ClearSelection();
             dragging_ = true;
             app_.BeginGroupDrag(*this);
             SetCapture(hwnd_);
@@ -2272,9 +2544,17 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
                     item_drag_armed_ = false;
                     const int index = pressed_item_;
                     pressed_item_ = -1;
-                    if (index >= 0 && index < static_cast<int>(Items().size())) {
-                        const std::wstring path = Items()[index].path;
-                        DoFileDragDrop(hwnd_, {path});
+                    const std::vector<Item>& items = Items();
+                    if (index >= 0 && index < static_cast<int>(items.size())) {
+                        std::vector<std::wstring> paths;
+                        if (selected_ >= 0 && selected_ < static_cast<int>(items.size()) &&
+                            IsSelectedPath(items[selected_].path) &&
+                            selected_paths_.size() > 1) {
+                            paths = selected_paths_;
+                        } else {
+                            paths.push_back(items[index].path);
+                        }
+                        DoFileDragDrop(hwnd_, std::move(paths));
                         app_.NotifyFilesMoved();
                     }
                     return 0;
@@ -2596,7 +2876,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (target_index >= 0) {
             active_tab_ = target_index;
             tab_scroll_to_active_ = true;
-            selected_ = -1;
+            ClearSelection();
             hovered_ = -1;
             hovered_tab_ = target_index;
             hovered_add_ = false;
@@ -2635,13 +2915,16 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
 
         if (result->moved) {
             for (Tab& tab : tabs_) {
+                bool changed = false;
                 for (size_t i = tab.items.size(); i-- > 0;) {
                     if (!SamePath(tab.items[i].path, result->source)) continue;
                     if (tab.items[i].d2d_icon) tab.items[i].d2d_icon->Release();
                     tab.items.erase(tab.items.begin() + static_cast<ptrdiff_t>(i));
+                    changed = true;
                 }
+                if (changed) RebuildOrder(tab);
             }
-            selected_ = -1;
+            ClearSelection();
             hovered_ = -1;
             if (!SamePath(result->source, result->destination)) {
                 move_journal_.push_back(MoveJournalEntry{result->source, result->destination,

@@ -63,7 +63,7 @@ Status key: `[ ]` open, `[x]` done, `[~]` in progress.
 - [x] Hide/reopen closed tabs and archive their tab folders.
 - [x] Permanently delete hidden groups.
 - [x] Recovery scan for orphaned `Groups\<guid>` folders.
-- [ ] Search/filter, sort, and multi-select within tabs.
+- [x] Search/filter, sort, and multi-select within tabs.
 - [ ] File-system watcher per tab folder for external changes.
 - [ ] Keyboard navigation and accessibility/UI Automation support.
 - [ ] Tab overflow chevrons, drag-to-reorder, middle-click close.
