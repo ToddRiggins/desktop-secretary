@@ -48,7 +48,7 @@ bool App::Init() {
         GroupState group;
         group.title = L"Desktop";
         group.paths = DesktopPaths();
-        group.x = work.right - static_cast<int>(std::lround(560.0 * user_scale_)) - 60;
+        group.x = work.right - static_cast<int>(std::lround(600.0 * user_scale_)) - 60;
         group.y = work.top + 120;
         state.groups.push_back(std::move(group));
         created_default = true;

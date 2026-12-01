@@ -12,9 +12,11 @@ retired on 2026-12-01; this repository is the C++ rewrite.
   Items are references; the app never moves or copies a file on its own.
 - Drag files or folders from Explorer onto a group to add them. The drop is a
   link, so Explorer keeps the source untouched.
-- Double-click an item to open it. Right-click for Open, Copy path, Show in
-  Explorer, Remove from group, Font size, New group, Close group, and Exit.
-- The mouse wheel scrolls groups with more than eight items.
+- Double-click an item to open it. Double-click the group title (or use the
+  right-click menu) to rename the group. The menu also has Open, Copy path, Show
+  in Explorer, Remove from group, Font size, New group, Close group, and Exit.
+- One inset canvas holds all items; the mouse wheel scrolls groups with more than
+  twelve visible items.
 - Group position, contents, and font size are saved to
   `%APPDATA%\Desktop Secretary\state.ini`.
 - A tray icon offers New group, Show all groups, Font size, and Exit.
@@ -51,8 +53,8 @@ resources/app.manifest   PerMonitorV2 DPI, long paths, common controls v6
 
 ## Limits
 
-- Fixed card size; eight visible items per group, wheel scrolling for more.
-- No installer, autostart, rename, thumbnails, or per-group options yet.
+- Fixed card size; twelve visible items per group, wheel scrolling for more.
+- No installer, autostart, thumbnails, or per-group options yet.
 - No OneDrive support by design.
 
 ## License

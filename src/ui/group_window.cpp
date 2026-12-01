@@ -25,15 +25,16 @@ namespace {
 constexpr wchar_t kGroupClass[] = L"DesktopSecretaryGroup";
 
 constexpr int kShadow = 28;
-constexpr int kCardW = 480;
-constexpr int kCardH = 360;
-constexpr int kRadius = 22;
-constexpr int kHeaderH = 58;
+constexpr int kCardW = 520;
+constexpr int kCardH = 420;
+constexpr int kRadius = 24;
+constexpr int kHeaderH = 56;
+constexpr int kStatusH = 32;
 constexpr int kCols = 4;
-constexpr int kVisibleRows = 2;
+constexpr int kVisibleRows = 3;
 constexpr int kMaxVisible = kCols * kVisibleRows;
 constexpr int kIcon = 44;
-constexpr int kCellH = 112;
+constexpr int kCellH = 102;
 
 constexpr UINT kMenuOpen = 1;
 constexpr UINT kMenuCopyPath = 2;
@@ -42,6 +43,7 @@ constexpr UINT kMenuRemove = 4;
 constexpr UINT kMenuNewGroup = 5;
 constexpr UINT kMenuCloseGroup = 6;
 constexpr UINT kMenuExit = 7;
+constexpr UINT kMenuRenameGroup = 8;
 constexpr UINT kMenuFontFirst = 100;
 
 constexpr float kFontScales[] = {0.9f, 1.0f, 1.15f, 1.3f};
@@ -66,6 +68,170 @@ void AddRoundRect(GraphicsPath& path, const RectF& rect, float radius) {
                 90.0f);
     path.AddArc(rect.X, rect.GetBottom() - diameter, diameter, diameter, 90.0f, 90.0f);
     path.CloseFigure();
+}
+
+}  // namespace
+
+namespace {
+
+constexpr wchar_t kRenameClass[] = L"DesktopSecretaryRename";
+
+struct RenameState {
+    std::wstring value;
+    HWND edit = nullptr;
+    bool accepted = false;
+    bool closed = false;
+};
+
+WNDPROC g_edit_proc = nullptr;
+
+LRESULT CALLBACK RenameEditProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+    if (message == WM_KEYDOWN) {
+        if (wparam == VK_RETURN) {
+            PostMessageW(GetParent(window), WM_COMMAND, IDOK, 0);
+            return 0;
+        }
+        if (wparam == VK_ESCAPE) {
+            PostMessageW(GetParent(window), WM_COMMAND, IDCANCEL, 0);
+            return 0;
+        }
+    }
+    return CallWindowProcW(g_edit_proc, window, message, wparam, lparam);
+}
+
+LRESULT CALLBACK RenameProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+    RenameState* state =
+        reinterpret_cast<RenameState*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (message == WM_NCCREATE) {
+        const auto create = reinterpret_cast<CREATESTRUCTW*>(lparam);
+        state = static_cast<RenameState*>(create->lpCreateParams);
+        SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(state));
+    }
+
+    switch (message) {
+    case WM_COMMAND:
+        if (!state) break;
+        if (LOWORD(wparam) == IDOK) {
+            wchar_t buffer[128] = {};
+            GetWindowTextW(state->edit, buffer, 128);
+            std::wstring value = buffer;
+            const size_t first = value.find_first_not_of(L" \t\r\n");
+            if (first == std::wstring::npos) return 0;
+            const size_t last = value.find_last_not_of(L" \t\r\n");
+            state->value = value.substr(first, last - first + 1);
+            state->accepted = true;
+            state->closed = true;
+            DestroyWindow(window);
+            return 0;
+        }
+        if (LOWORD(wparam) == IDCANCEL) {
+            state->closed = true;
+            DestroyWindow(window);
+            return 0;
+        }
+        break;
+    case WM_CLOSE:
+        if (state) state->closed = true;
+        DestroyWindow(window);
+        return 0;
+    default:
+        break;
+    }
+    return DefWindowProcW(window, message, wparam, lparam);
+}
+
+bool PromptRename(HWND owner, std::wstring& name) {
+    static ATOM atom = 0;
+    if (atom == 0) {
+        WNDCLASSEXW window_class{};
+        window_class.cbSize = sizeof(window_class);
+        window_class.lpfnWndProc = RenameProc;
+        window_class.hInstance = GetModuleHandleW(nullptr);
+        window_class.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        window_class.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+        window_class.lpszClassName = kRenameClass;
+        atom = RegisterClassExW(&window_class);
+        if (atom == 0) return false;
+    }
+
+    RenameState state;
+    state.value = name;
+
+    const UINT dpi = GetDpiForWindow(owner);
+    const float scale = static_cast<float>(dpi) / 96.0f;
+    const auto px = [scale](int value) {
+        return static_cast<int>(std::lround(static_cast<double>(value) * scale));
+    };
+    const int client_width = px(360);
+    const int client_height = px(104);
+    const DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    RECT rect{0, 0, client_width, client_height};
+    AdjustWindowRectEx(&rect, style, FALSE, WS_EX_DLGMODALFRAME);
+    const int width = rect.right - rect.left;
+    const int height = rect.bottom - rect.top;
+
+    RECT owner_rect{};
+    GetWindowRect(owner, &owner_rect);
+    const int x = owner_rect.left + ((owner_rect.right - owner_rect.left) - width) / 2;
+    const int y = owner_rect.top + ((owner_rect.bottom - owner_rect.top) - height) / 2;
+
+    HWND dialog = CreateWindowExW(WS_EX_DLGMODALFRAME, kRenameClass, L"Rename group", style, x, y,
+                                  width, height, owner, nullptr, GetModuleHandleW(nullptr),
+                                  &state);
+    if (!dialog) return false;
+
+    const int margin = px(14);
+    const int edit_height = px(26);
+    const int button_width = px(84);
+    const int button_height = px(28);
+    const int button_y = client_height - margin - button_height;
+    state.edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", state.value.c_str(),
+                                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, margin,
+                                 margin, client_width - margin * 2, edit_height, dialog,
+                                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(100)),
+                                 GetModuleHandleW(nullptr), nullptr);
+    HWND ok = CreateWindowExW(0, L"BUTTON", L"OK",
+                              WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
+                              client_width - margin - button_width, button_y, button_width,
+                              button_height, dialog,
+                              reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDOK)),
+                              GetModuleHandleW(nullptr), nullptr);
+    HWND cancel = CreateWindowExW(
+        0, L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+        client_width - margin * 2 - button_width * 2, button_y, button_width, button_height,
+        dialog, reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDCANCEL)),
+        GetModuleHandleW(nullptr), nullptr);
+    if (!state.edit || !ok || !cancel) {
+        DestroyWindow(dialog);
+        return false;
+    }
+
+    const HFONT font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+    SendMessageW(state.edit, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    SendMessageW(ok, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    SendMessageW(cancel, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    SendMessageW(state.edit, EM_SETLIMITTEXT, 96, 0);
+    g_edit_proc = reinterpret_cast<WNDPROC>(
+        SetWindowLongPtrW(state.edit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(RenameEditProc)));
+
+    EnableWindow(owner, FALSE);
+    ShowWindow(dialog, SW_SHOW);
+    SetForegroundWindow(dialog);
+    SetFocus(state.edit);
+    SendMessageW(state.edit, EM_SETSEL, 0, -1);
+
+    MSG message{};
+    while (!state.closed && GetMessageW(&message, nullptr, 0, 0) > 0) {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+    if (message.message == WM_QUIT) PostQuitMessage(static_cast<int>(message.wParam));
+    if (IsWindow(dialog)) DestroyWindow(dialog);
+    EnableWindow(owner, TRUE);
+    SetForegroundWindow(owner);
+
+    if (state.accepted) name = state.value;
+    return state.accepted;
 }
 
 }  // namespace
@@ -376,6 +542,15 @@ void GroupWindow::Render() {
     Pen border(Color(34, 255, 255, 255), 1.0f);
     graphics.DrawPath(&border, &card_path);
 
+    const RectF canvas(card.X + 10, card.Y + kHeaderH + 4, card.Width - 20,
+                       card.Height - kHeaderH - kStatusH - 12);
+    GraphicsPath canvas_path;
+    AddRoundRect(canvas_path, canvas, 12.0f);
+    SolidBrush canvas_fill(Color(38, 0, 0, 0));
+    graphics.FillPath(&canvas_fill, &canvas_path);
+    Pen canvas_edge(Color(16, 255, 255, 255), 1.0f);
+    graphics.DrawPath(&canvas_edge, &canvas_path);
+
     FontFamily segoe(L"Segoe UI");
     FontFamily arial(L"Arial");
     FontFamily* family = segoe.IsAvailable() ? &segoe : &arial;
@@ -415,32 +590,33 @@ void GroupWindow::Render() {
         StringFormat center;
         center.SetAlignment(StringAlignmentCenter);
         center.SetLineAlignment(StringAlignmentCenter);
-        RectF empty_rect(card.X + 20, card.Y + kHeaderH, card.Width - 40,
-                         card.Height - kHeaderH - 44);
+        RectF empty_rect(canvas.X + 12, canvas.Y, canvas.Width - 24, canvas.Height);
         graphics.DrawString(L"Drop files or folders here", -1, &small_font, empty_rect, &center,
                              &muted_brush);
     } else {
-        const int grid_top = kShadow + kHeaderH + 10;
-        const int inner_width = kCardW - 40;
-        const int cell_width = inner_width / kCols;
+        const int grid_top = static_cast<int>(canvas.Y) + 7;
+        const int grid_left = static_cast<int>(canvas.X) + 8;
+        const int cell_width = (static_cast<int>(canvas.Width) - 16) / kCols;
 
         for (int i = 0; i < shown; ++i) {
             Item& item = items_[start + i];
             const int column = i % kCols;
             const int row = i / kCols;
-            const int cell_x = kShadow + 20 + column * cell_width;
+            const int cell_x = grid_left + column * cell_width;
             const int cell_y = grid_top + row * kCellH;
-            RECT cell = {cell_x + 2, cell_y, cell_x + cell_width - 2, cell_y + 104};
+            RECT cell = {cell_x + 3, cell_y, cell_x + cell_width - 3, cell_y + 98};
             item.hit = cell;
 
-            const BYTE alpha =
-                static_cast<BYTE>((start + i == selected_) ? 56 : ((start + i == hovered_) ? 28 : 14));
-            GraphicsPath tile_path;
-            const RectF tile_rect(static_cast<REAL>(cell.left), static_cast<REAL>(cell.top),
-                                  static_cast<REAL>(cell.right - cell.left), 102.0f);
-            AddRoundRect(tile_path, tile_rect, 8.0f);
-            SolidBrush tile_brush(Color(alpha, 255, 255, 255));
-            graphics.FillPath(&tile_brush, &tile_path);
+            if (start + i == selected_ || start + i == hovered_) {
+                const BYTE alpha =
+                    static_cast<BYTE>((start + i == selected_) ? 40 : 18);
+                GraphicsPath highlight_path;
+                const RectF highlight(static_cast<REAL>(cell.left), static_cast<REAL>(cell.top),
+                                      static_cast<REAL>(cell.right - cell.left), 96.0f);
+                AddRoundRect(highlight_path, highlight, 10.0f);
+                SolidBrush highlight_brush(Color(alpha, 255, 255, 255));
+                graphics.FillPath(&highlight_brush, &highlight_path);
+            }
 
             if (item.icon) {
                 Bitmap* icon = Bitmap::FromHICON(item.icon);
@@ -458,23 +634,39 @@ void GroupWindow::Render() {
             label_format.SetAlignment(StringAlignmentCenter);
             label_format.SetTrimming(StringTrimmingEllipsisCharacter);
             label_format.SetFormatFlags(StringFormatFlagsNoWrap);
-            RectF label(static_cast<REAL>(cell_x + 2), static_cast<REAL>(cell_y + 60),
-                        static_cast<REAL>(cell_width - 4), 38.0f);
+            RectF label(static_cast<REAL>(cell_x + 2), static_cast<REAL>(cell_y + 58),
+                        static_cast<REAL>(cell_width - 4), 34.0f);
             graphics.DrawString(item.name.c_str(), -1, &item_font, label, &label_format,
                                 &text_brush);
         }
     }
 
-    graphics.DrawString(L"Files stay on the Desktop", -1, &footer_font,
-                        PointF(card.X + 22, card.GetBottom() - 28), &muted_brush);
+    {
+        GraphicsState status_clip = graphics.Save();
+        graphics.SetClip(&card_path);
+        SolidBrush status_fill(Color(64, 0, 0, 0));
+        graphics.FillRectangle(&status_fill, card.X, card.GetBottom() - kStatusH, card.Width,
+                               static_cast<REAL>(kStatusH));
+        graphics.Restore(status_clip);
+    }
+    Pen status_edge(Color(26, 255, 255, 255), 1.0f);
+    graphics.DrawLine(&status_edge, card.X + 1, card.GetBottom() - kStatusH,
+                       card.GetRight() - 1, card.GetBottom() - kStatusH);
+
+    StringFormat status_left;
+    status_left.SetLineAlignment(StringAlignmentCenter);
+    RectF status_rect(card.X + 18, card.GetBottom() - kStatusH, card.Width - 36,
+                      static_cast<REAL>(kStatusH));
+    graphics.DrawString(L"Files stay on the Desktop", -1, &footer_font, status_rect, &status_left,
+                        &muted_brush);
 
     if (count > kMaxVisible) {
         wchar_t range[64];
         swprintf_s(range, L"%d-%d of %d", start + 1, start + shown, count);
-        StringFormat range_format;
-        range_format.SetAlignment(StringAlignmentFar);
-        RectF range_rect(card.X, card.GetBottom() - 29, card.Width - 22, 18);
-        graphics.DrawString(range, -1, &footer_font, range_rect, &range_format, &muted_brush);
+        StringFormat status_right;
+        status_right.SetAlignment(StringAlignmentFar);
+        status_right.SetLineAlignment(StringAlignmentCenter);
+        graphics.DrawString(range, -1, &footer_font, status_rect, &status_right, &muted_brush);
     }
 
     HBITMAP bitmap_handle = nullptr;
@@ -526,6 +718,7 @@ void GroupWindow::ShowMenu(POINT screen) {
     }
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(fonts), L"Font size");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, kMenuRenameGroup, L"Rename group...");
     AppendMenuW(menu, MF_STRING, kMenuNewGroup, L"New group");
     AppendMenuW(menu, MF_STRING, kMenuCloseGroup, L"Close group");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -549,6 +742,9 @@ void GroupWindow::ShowMenu(POINT screen) {
     case kMenuRemove:
         RemoveItem(hit);
         break;
+    case kMenuRenameGroup:
+        Rename();
+        break;
     case kMenuNewGroup:
         app_.NewGroup();
         break;
@@ -564,6 +760,15 @@ void GroupWindow::ShowMenu(POINT screen) {
         }
         break;
     }
+}
+
+void GroupWindow::Rename() {
+    std::wstring name = title_;
+    if (!PromptRename(hwnd_, name)) return;
+    title_ = name;
+    SetWindowTextW(hwnd_, title_.c_str());
+    app_.Save();
+    Render();
 }
 
 void GroupWindow::ApplyUserScale(float scale) {
@@ -671,7 +876,12 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         const int x = static_cast<int>(std::lround(static_cast<double>(GET_X_LPARAM(lparam)) / scale));
         const int y = static_cast<int>(std::lround(static_cast<double>(GET_Y_LPARAM(lparam)) / scale));
         const int hit = HitItem(x, y);
-        if (hit >= 0) OpenItem(hit);
+        if (hit >= 0) {
+            OpenItem(hit);
+        } else if (x >= kShadow + 34 && x <= kShadow + 340 && y >= kShadow + 6 &&
+                   y <= kShadow + 48) {
+            Rename();
+        }
         return 0;
     }
 

@@ -49,6 +49,7 @@ private:
     void CopyItemPath(int index) const;
     void RevealItem(int index) const;
     void ShowMenu(POINT screen);
+    void Rename();
     void ScrollBy(int rows);
     float TotalScale() const;
     int S(int value) const;
