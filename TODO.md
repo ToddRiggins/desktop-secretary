@@ -20,8 +20,8 @@ Status key: `[ ]` open, `[x]` done, `[~]` in progress.
 - [x] Preserve entries for offline/unavailable paths: prune only on `ERROR_FILE_NOT_FOUND`/`ERROR_PATH_NOT_FOUND`, not on network/USB errors.
 - [x] Call `EnsureVisible()` from `Show()` and handle `WM_DISPLAYCHANGE` so groups can be recovered after monitor changes.
 - [x] Move file operations and icon extraction off the UI/OLE thread; show progress or at least avoid a frozen window.
-- [ ] Run manual **Check for updates** on a worker thread with cancel/progress.
-- [ ] Position the update progress dialog on a visible monitor; the hidden tray host has a zero rect.
+- [x] Run manual **Check for updates** on a worker thread with cancel/progress.
+- [x] Position the update progress dialog on a visible monitor; the hidden tray host has a zero rect.
 - [ ] Restore the tray icon after Explorer restarts (`TaskbarCreated`) and retry a failed `NIM_ADD`.
 - [ ] Add tab overflow handling: scrolling/chevrons and keep the active tab addressable.
 - [ ] Fix Settings dialog DPI sizing (`AdjustWindowRectExForDpi`, `WM_DPICHANGED`).

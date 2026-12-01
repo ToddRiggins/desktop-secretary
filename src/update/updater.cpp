@@ -22,6 +22,7 @@ constexpr wchar_t kUpdateTitle[] = L"Desktop Secretary update";
 constexpr wchar_t kReleasePage[] =
     L"https://github.com/ToddRiggins/desktop-secretary-releases/releases/latest";
 constexpr wchar_t kProgressClass[] = L"DesktopSecretaryUpdateProgress";
+constexpr wchar_t kCheckClass[] = L"DesktopSecretaryUpdateCheck";
 
 struct UpdateCheck {
     bool success = false;
@@ -41,7 +42,8 @@ std::wstring Utf8ToWide(const std::string& text) {
     return wide;
 }
 
-bool HttpGet(const std::wstring& host, const std::wstring& path, std::string& body) {
+bool HttpGet(const std::wstring& host, const std::wstring& path, std::string& body,
+             const std::atomic<bool>* cancel = nullptr) {
     HINTERNET session = WinHttpOpen(L"DesktopSecretary/0.3",
                                     WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
@@ -84,6 +86,10 @@ bool HttpGet(const std::wstring& host, const std::wstring& path, std::string& bo
     }
 
     while (ok) {
+        if (cancel && cancel->load()) {
+            ok = false;
+            break;
+        }
         DWORD available = 0;
         if (!WinHttpQueryDataAvailable(request, &available)) {
             ok = false;
@@ -168,12 +174,13 @@ bool NewerVersion(const std::wstring& candidate, const std::wstring& current) {
     return false;
 }
 
-UpdateCheck QueryLatestRelease() {
+UpdateCheck QueryLatestRelease(const std::atomic<bool>* cancel = nullptr) {
     UpdateCheck check;
     const std::wstring path = L"/repos/" + std::wstring(kUpdateRepoOwner) + L"/" +
                               kUpdateRepoName + L"/releases?per_page=10";
     std::string body;
-    if (!HttpGet(L"api.github.com", path, body)) return check;
+    if (cancel && cancel->load()) return check;
+    if (!HttpGet(L"api.github.com", path, body, cancel)) return check;
 
     const std::wstring json = Utf8ToWide(body);
     if (json.empty()) return check;
@@ -181,6 +188,7 @@ UpdateCheck QueryLatestRelease() {
 
     size_t pos = 0;
     while ((pos = json.find(L"\"tag_name\"", pos)) != std::wstring::npos) {
+        if (cancel && cancel->load()) return check;
         const std::wstring tag = JsonString(json, pos, L"tag_name");
         size_t next = json.find(L"\"tag_name\"", pos + 10);
         if (next == std::wstring::npos) next = json.size();
@@ -415,6 +423,8 @@ LRESULT CALLBACK ProgressProc(HWND window, UINT message, WPARAM wparam, LPARAM l
     return DefWindowProcW(window, message, wparam, lparam);
 }
 
+void CenterOnOwnerOrWorkArea(HWND owner, int width, int height, int& x, int& y);
+
 bool DownloadWithProgress(HWND owner, const std::wstring& url, const std::wstring& destination) {
     static ATOM atom = 0;
     if (atom == 0) {
@@ -447,10 +457,9 @@ bool DownloadWithProgress(HWND owner, const std::wstring& url, const std::wstrin
     AdjustWindowRectEx(&rect, style, FALSE, WS_EX_DLGMODALFRAME);
     const int width = rect.right - rect.left;
     const int height = rect.bottom - rect.top;
-    RECT owner_rect{};
-    GetWindowRect(owner, &owner_rect);
-    const int x = owner_rect.left + ((owner_rect.right - owner_rect.left) - width) / 2;
-    const int y = owner_rect.top + ((owner_rect.bottom - owner_rect.top) - height) / 2;
+    int x = 0;
+    int y = 0;
+    CenterOnOwnerOrWorkArea(owner, width, height, x, y);
 
     HWND dialog = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, kProgressClass,
                                   kUpdateTitle, style, x, y, width, height, owner, nullptr,
@@ -485,7 +494,7 @@ bool DownloadWithProgress(HWND owner, const std::wstring& url, const std::wstrin
 
     std::thread worker(DownloadWorker, &job);
 
-    EnableWindow(owner, FALSE);
+    if (owner && IsWindow(owner)) EnableWindow(owner, FALSE);
     ShowWindow(dialog, SW_SHOW);
     SetForegroundWindow(dialog);
     SetTimer(dialog, 1, 100, nullptr);
@@ -502,11 +511,194 @@ bool DownloadWithProgress(HWND owner, const std::wstring& url, const std::wstrin
     if (!state.finished) job.cancel = true;
     worker.join();
     if (IsWindow(dialog)) DestroyWindow(dialog);
-    EnableWindow(owner, TRUE);
-    SetForegroundWindow(owner);
+    if (owner && IsWindow(owner)) {
+        EnableWindow(owner, TRUE);
+        SetForegroundWindow(owner);
+    }
 
     if (!job.ok) DeleteFileW(destination.c_str());
     return job.ok && !job.cancel;
+}
+
+struct CheckJob {
+    UpdateCheck result;
+    std::atomic<bool> done{false};
+    std::atomic<bool> cancel{false};
+};
+
+struct CheckProgressState {
+    CheckJob* job = nullptr;
+    HWND status = nullptr;
+    HWND cancel = nullptr;
+    bool finished = false;
+};
+
+void CancelCheck(CheckProgressState* state) {
+    if (!state || !state->job) return;
+    state->job->cancel = true;
+    EnableWindow(state->cancel, FALSE);
+    SetWindowTextW(state->status, L"Cancelling...");
+}
+
+LRESULT CALLBACK CheckProgressProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+    CheckProgressState* state =
+        reinterpret_cast<CheckProgressState*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (message == WM_NCCREATE) {
+        const auto create = reinterpret_cast<CREATESTRUCTW*>(lparam);
+        state = static_cast<CheckProgressState*>(create->lpCreateParams);
+        SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(state));
+    }
+
+    switch (message) {
+    case WM_TIMER:
+        if (state && state->job && state->job->done) {
+            state->finished = true;
+            KillTimer(window, 1);
+            DestroyWindow(window);
+        }
+        return 0;
+
+    case WM_COMMAND:
+        if (state && LOWORD(wparam) == IDCANCEL) CancelCheck(state);
+        return 0;
+
+    case WM_CLOSE:
+        if (state) CancelCheck(state);
+        return 0;
+
+    default:
+        break;
+    }
+    return DefWindowProcW(window, message, wparam, lparam);
+}
+
+void CenterOnOwnerOrWorkArea(HWND owner, int width, int height, int& x, int& y) {
+    RECT area{};
+    bool have_area = false;
+    if (owner && IsWindow(owner) && IsWindowVisible(owner)) {
+        RECT owner_rect{};
+        if (GetWindowRect(owner, &owner_rect) && owner_rect.right > owner_rect.left &&
+            owner_rect.bottom > owner_rect.top) {
+            area = owner_rect;
+            have_area = true;
+        }
+    }
+    if (!have_area) {
+        MONITORINFO monitor{};
+        monitor.cbSize = sizeof(monitor);
+        if (GetMonitorInfoW(MonitorFromWindow(owner, MONITOR_DEFAULTTOPRIMARY), &monitor)) {
+            area = monitor.rcWork;
+            have_area = true;
+        }
+    }
+    if (!have_area) {
+        x = 0;
+        y = 0;
+        return;
+    }
+    x = area.left + ((area.right - area.left) - width) / 2;
+    y = area.top + ((area.bottom - area.top) - height) / 2;
+}
+
+bool CheckWithProgress(HWND owner, UpdateCheck& result, bool& cancelled) {
+    cancelled = false;
+    static ATOM atom = 0;
+    if (atom == 0) {
+        WNDCLASSEXW window_class{};
+        window_class.cbSize = sizeof(window_class);
+        window_class.lpfnWndProc = CheckProgressProc;
+        window_class.hInstance = GetModuleHandleW(nullptr);
+        window_class.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        window_class.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+        window_class.lpszClassName = kCheckClass;
+        atom = RegisterClassExW(&window_class);
+        if (atom == 0) return false;
+    }
+
+    CheckJob job;
+    CheckProgressState state;
+    state.job = &job;
+
+    const UINT dpi = owner ? GetDpiForWindow(owner) : GetDpiForSystem();
+    const float scale = static_cast<float>(dpi) / 96.0f;
+    const auto px = [scale](int value) {
+        return static_cast<int>(std::lround(static_cast<double>(value) * scale));
+    };
+    const int client_width = px(420);
+    const int client_height = px(132);
+    const DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    RECT rect{0, 0, client_width, client_height};
+    AdjustWindowRectEx(&rect, style, FALSE, WS_EX_DLGMODALFRAME);
+    const int width = rect.right - rect.left;
+    const int height = rect.bottom - rect.top;
+    int x = 0;
+    int y = 0;
+    CenterOnOwnerOrWorkArea(owner, width, height, x, y);
+
+    HWND dialog = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, kCheckClass,
+                                  kUpdateTitle, style, x, y, width, height, owner, nullptr,
+                                  GetModuleHandleW(nullptr), &state);
+    if (!dialog) return false;
+
+    const int margin = px(16);
+    state.status = CreateWindowExW(0, L"STATIC", L"Checking for updates...",
+                                   WS_CHILD | WS_VISIBLE, margin, px(16),
+                                   client_width - margin * 2, px(36), dialog, nullptr,
+                                   GetModuleHandleW(nullptr), nullptr);
+    HWND progress = CreateWindowExW(0, PROGRESS_CLASSW, nullptr,
+                                    WS_CHILD | WS_VISIBLE | PBS_SMOOTH | PBS_MARQUEE, margin,
+                                    px(58), client_width - margin * 2, px(20), dialog,
+                                    reinterpret_cast<HMENU>(static_cast<INT_PTR>(100)),
+                                    GetModuleHandleW(nullptr), nullptr);
+    state.cancel = CreateWindowExW(0, L"BUTTON", L"Cancel",
+                                   WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+                                   client_width - margin - px(84), px(88), px(84), px(28),
+                                   dialog,
+                                   reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDCANCEL)),
+                                   GetModuleHandleW(nullptr), nullptr);
+    if (!state.status || !progress || !state.cancel) {
+        DestroyWindow(dialog);
+        return false;
+    }
+
+    const HFONT font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+    SendMessageW(state.status, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    SendMessageW(progress, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    SendMessageW(state.cancel, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    SendMessageW(progress, PBM_SETMARQUEE, TRUE, 30);
+
+    std::thread worker([&job] {
+        job.result = QueryLatestRelease(&job.cancel);
+        job.done = true;
+    });
+
+    if (owner && IsWindow(owner)) EnableWindow(owner, FALSE);
+    ShowWindow(dialog, SW_SHOW);
+    SetForegroundWindow(dialog);
+    SetTimer(dialog, 1, 100, nullptr);
+
+    MSG message{};
+    while (!state.finished && GetMessageW(&message, nullptr, 0, 0) > 0) {
+        if (!IsDialogMessageW(dialog, &message)) {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+    const bool quit_requested = message.message == WM_QUIT;
+    if (quit_requested) PostQuitMessage(static_cast<int>(message.wParam));
+
+    const bool was_cancelled = job.cancel;
+    if (!state.finished) job.cancel = true;
+    worker.join();
+    if (IsWindow(dialog)) DestroyWindow(dialog);
+    if (owner && IsWindow(owner)) {
+        EnableWindow(owner, TRUE);
+        SetForegroundWindow(owner);
+    }
+
+    result = std::move(job.result);
+    cancelled = was_cancelled || quit_requested;
+    return !cancelled;
 }
 
 std::wstring TempInstallerPath(const std::wstring& version) {
@@ -552,9 +744,29 @@ void CheckForUpdates(HWND owner) {
                     kUpdateTitle, MB_OK | MB_ICONINFORMATION);
         return;
     }
-    HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
-    const UpdateCheck check = QueryLatestRelease();
-    SetCursor(previous ? previous : LoadCursorW(nullptr, IDC_ARROW));
+
+    static std::atomic<bool> checking{false};
+    bool expected = false;
+    if (!checking.compare_exchange_strong(expected, true)) {
+        MessageBoxW(owner, L"An update check is already running.", kUpdateTitle,
+                    MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    struct CheckingGuard {
+        std::atomic<bool>& flag;
+        ~CheckingGuard() { flag = false; }
+    } guard{checking};
+
+    UpdateCheck check;
+    bool cancelled = false;
+    if (!CheckWithProgress(owner, check, cancelled)) {
+        if (!cancelled) {
+            ShowUpdateFallback(owner, L"Could not check for updates.",
+                               L"Check your internet connection, or open the release page "
+                               L"and download the latest installer manually.");
+        }
+        return;
+    }
 
     if (!check.success) {
         ShowUpdateFallback(owner, L"Could not check for updates.",
