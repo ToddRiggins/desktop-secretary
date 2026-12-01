@@ -4,8 +4,8 @@
 1 RT_MANIFEST "app.manifest"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 0,3,4,0
-PRODUCTVERSION 0,3,4,0
+FILEVERSION 0,3,5,0
+PRODUCTVERSION 0,3,5,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS VOS_NT_WINDOWS32
@@ -18,12 +18,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Todd Riggins"
             VALUE "FileDescription", "Desktop Secretary"
-            VALUE "FileVersion", "0.3.4"
+            VALUE "FileVersion", "0.3.5"
             VALUE "InternalName", "DesktopSecretary"
             VALUE "LegalCopyright", "Copyright (c) 2026 Todd Riggins"
             VALUE "OriginalFilename", "DesktopSecretary.exe"
             VALUE "ProductName", "Desktop Secretary"
-            VALUE "ProductVersion", "0.3.4"
+            VALUE "ProductVersion", "0.3.5"
         END
     END
     BLOCK "VarFileInfo"

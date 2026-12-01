@@ -499,7 +499,7 @@ bool DownloadWithProgress(HWND owner, const std::wstring& url, const std::wstrin
     }
     if (message.message == WM_QUIT) PostQuitMessage(static_cast<int>(message.wParam));
 
-    job.cancel = true;
+    if (!state.finished) job.cancel = true;
     worker.join();
     if (IsWindow(dialog)) DestroyWindow(dialog);
     EnableWindow(owner, TRUE);
