@@ -184,6 +184,36 @@ bool IsLooseDesktopPath(const std::wstring& path) {
     return SamePath(path.substr(0, slash), desktop);
 }
 
+enum class PathState {
+    Present,
+    Missing,
+    Unavailable,
+};
+
+bool PathRootAvailable(const std::wstring& path) {
+    if (path.size() >= 2 && path[1] == L':') {
+        const wchar_t root[] = {path[0], L':', L'\\', L'\0'};
+        return GetDriveTypeW(root) != DRIVE_NO_ROOT_DIR;
+    }
+    if (path.size() >= 2 && path[0] == L'\\' && path[1] == L'\\') {
+        const size_t server = path.find(L'\\', 2);
+        if (server == std::wstring::npos) return false;
+        const size_t share = path.find(L'\\', server + 1);
+        const std::wstring root = path.substr(0, share == std::wstring::npos ? path.size() : share);
+        return GetDriveTypeW(root.c_str()) != DRIVE_NO_ROOT_DIR;
+    }
+    return true;
+}
+
+PathState CheckPath(const std::wstring& path) {
+    if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) return PathState::Present;
+    const DWORD error = GetLastError();
+    if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) {
+        return PathRootAvailable(path) ? PathState::Missing : PathState::Unavailable;
+    }
+    return PathState::Unavailable;
+}
+
 bool EnsureDirectory(const std::wstring& folder) {
     if (folder.empty()) return false;
     if (IsDirectory(folder)) return true;
@@ -730,9 +760,13 @@ void GroupWindow::LoadItems() {
             }
         }
         for (const std::wstring& path : pending.paths) {
-            if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
-                needs_save_ = true;
-                continue;
+            const bool present =
+                GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+            if (!present) {
+                if (CheckPath(path) == PathState::Missing) {
+                    needs_save_ = true;
+                    continue;
+                }
             }
             if (IsLooseDesktopPath(path)) {
                 needs_save_ = true;
@@ -754,7 +788,7 @@ void GroupWindow::LoadItems() {
             Item item;
             item.path = path;
             item.name = FileNameOf(path);
-            item.icon = LoadItemIcon(path);
+            if (present) item.icon = LoadItemIcon(path);
             tab.items.push_back(std::move(item));
         }
         tabs_.push_back(std::move(tab));
@@ -860,11 +894,13 @@ void GroupWindow::PruneMissingItems() {
     bool changed = false;
     for (Tab& tab : tabs_) {
         for (size_t i = tab.items.size(); i-- > 0;) {
-            if (GetFileAttributesW(tab.items[i].path.c_str()) == INVALID_FILE_ATTRIBUTES) {
-                if (tab.items[i].d2d_icon) tab.items[i].d2d_icon->Release();
-                tab.items.erase(tab.items.begin() + static_cast<ptrdiff_t>(i));
-                changed = true;
+            if (GetFileAttributesW(tab.items[i].path.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                continue;
             }
+            if (CheckPath(tab.items[i].path) != PathState::Missing) continue;
+            if (tab.items[i].d2d_icon) tab.items[i].d2d_icon->Release();
+            tab.items.erase(tab.items.begin() + static_cast<ptrdiff_t>(i));
+            changed = true;
         }
     }
     if (!changed) return;
@@ -880,8 +916,15 @@ void GroupWindow::MoveItemToDesktop(int index) {
 
     const std::wstring source = items[index].path;
     const bool owned = IsPathInsideFolder(source, ActiveTab().folder);
-    if (owned && GetFileAttributesW(source.c_str()) != INVALID_FILE_ATTRIBUTES &&
-        !IsLooseDesktopPath(source)) {
+    const bool present = GetFileAttributesW(source.c_str()) != INVALID_FILE_ATTRIBUTES;
+    if (!present && CheckPath(source) == PathState::Unavailable) {
+        MessageBoxW(hwnd_,
+                    L"This item is on a path that is currently unavailable. It stays in the "
+                    L"group.",
+                    L"Desktop Secretary", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    if (owned && present && !IsLooseDesktopPath(source)) {
         const std::wstring desktop = DesktopFolder();
         if (desktop.empty()) {
             MessageBoxW(hwnd_, L"The Desktop folder is not available.", L"Desktop Secretary",

@@ -17,7 +17,7 @@ Status key: `[ ]` open, `[x]` done, `[~]` in progress.
 - [x] Fix left/top resize: use screen coordinates instead of client coordinates so the edge follows the pointer. (`src/ui/group_window.cpp::UpdateResize`)
 - [x] Honor the tab under the drop point instead of always using the active tab.
 - [x] Only let **Move to Desktop** move files inside the active tab folder; external references should be forgotten, not moved.
-- [ ] Preserve entries for offline/unavailable paths: prune only on `ERROR_FILE_NOT_FOUND`/`ERROR_PATH_NOT_FOUND`, not on network/USB errors.
+- [x] Preserve entries for offline/unavailable paths: prune only on `ERROR_FILE_NOT_FOUND`/`ERROR_PATH_NOT_FOUND`, not on network/USB errors.
 - [ ] Call `EnsureVisible()` from `Show()` and handle `WM_DISPLAYCHANGE` so groups can be recovered after monitor changes.
 - [ ] Move file operations and icon extraction off the UI/OLE thread; show progress or at least avoid a frozen window.
 - [ ] Run manual **Check for updates** on a worker thread with cancel/progress.
