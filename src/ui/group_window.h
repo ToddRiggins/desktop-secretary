@@ -36,7 +36,7 @@ public:
     void Capture(GroupState& state) const;
     void ApplyUserScale(float scale);
     bool CanMovePaths() const override { return true; }
-    bool OnPathsDropped(const std::vector<std::wstring>& paths) override;
+    bool OnPathsDropped(const std::vector<std::wstring>& paths, POINT screen_point) override;
     void PruneMissingItems();
 
 private:

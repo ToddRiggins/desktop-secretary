@@ -791,7 +791,22 @@ void GroupWindow::AddItemPath(const std::wstring& path) {
     hovered_ = -1;
 }
 
-bool GroupWindow::OnPathsDropped(const std::vector<std::wstring>& paths) {
+bool GroupWindow::OnPathsDropped(const std::vector<std::wstring>& paths, POINT screen_point) {
+    POINT client{screen_point.x, screen_point.y};
+    ScreenToClient(hwnd_, &client);
+    const float scale = TotalScale();
+    const int drop_x =
+        static_cast<int>(std::lround(static_cast<double>(client.x) / scale));
+    const int drop_y =
+        static_cast<int>(std::lround(static_cast<double>(client.y) / scale));
+    const int hit_tab = HitTab(drop_x, drop_y);
+    if (hit_tab >= 0) active_tab_ = hit_tab;
+    active_tab_ = std::clamp(active_tab_, 0, static_cast<int>(tabs_.size()) - 1);
+    selected_ = -1;
+    hovered_ = -1;
+    hovered_tab_ = active_tab_;
+    hovered_add_ = false;
+
     Tab& tab = ActiveTab();
     if (tab.folder.empty()) tab.folder = CreateTabFolder();
     if (!EnsureDirectory(tab.folder)) {

@@ -78,7 +78,7 @@ STDMETHODIMP DropTarget::DragLeave() {
     return S_OK;
 }
 
-STDMETHODIMP DropTarget::Drop(IDataObject* data, DWORD, POINTL, DWORD* effect) {
+STDMETHODIMP DropTarget::Drop(IDataObject* data, DWORD, POINTL point, DWORD* effect) {
     if (!effect) return E_POINTER;
     *effect = DROPEFFECT_NONE;
     if (!has_files_ || !sink_ || !sink_->CanMovePaths()) {
@@ -108,7 +108,7 @@ STDMETHODIMP DropTarget::Drop(IDataObject* data, DWORD, POINTL, DWORD* effect) {
     ReleaseStgMedium(&medium);
 
     if (sink_ && !paths.empty()) {
-        const bool moved = sink_->OnPathsDropped(paths);
+        const bool moved = sink_->OnPathsDropped(paths, POINT{point.x, point.y});
         if (moved) SetPerformedDropEffect(data, DROPEFFECT_NONE);
     }
     has_files_ = false;

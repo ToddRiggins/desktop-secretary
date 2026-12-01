@@ -11,7 +11,7 @@ struct IDropSink {
     virtual ~IDropSink() = default;
     virtual bool CanMovePaths() const = 0;
     // Returns true only when every supplied path was accepted/moved.
-    virtual bool OnPathsDropped(const std::vector<std::wstring>& paths) = 0;
+    virtual bool OnPathsDropped(const std::vector<std::wstring>& paths, POINT screen_point) = 0;
 };
 
 // Accepts shell file drops and moves them itself. The target reports an
