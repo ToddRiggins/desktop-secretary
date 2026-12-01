@@ -462,7 +462,24 @@ void App::Save() {
 
 void App::RequestQuit() {
     if (stopping_) return;
+    for (const std::unique_ptr<GroupWindow>& group : groups_) {
+        if (group->pending_operations() > 0) {
+            MessageBoxW(host_,
+                        L"A file operation is still running. Wait for it to finish before "
+                        L"exiting.",
+                        L"Desktop Secretary", MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+    }
     PostMessageW(host_, kQuitMessage, 0, 0);
+}
+
+bool App::PostFileTask(std::function<void()> task) {
+    return file_worker_.Post(std::move(task));
+}
+
+bool App::PostIconTask(std::function<void()> task) {
+    return icon_worker_.Post(std::move(task));
 }
 
 void App::Shutdown() {

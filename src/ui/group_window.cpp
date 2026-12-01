@@ -65,6 +65,10 @@ constexpr UINT kTabNew = 201;
 constexpr UINT kTabClose = 202;
 constexpr UINT kMenuFontFirst = 100;
 
+constexpr UINT kIconReadyMessage = WM_APP + 20;
+constexpr UINT kDropCompleteMessage = WM_APP + 21;
+constexpr UINT kMoveItemCompleteMessage = WM_APP + 22;
+
 constexpr float kFontScales[] = {0.9f, 1.0f, 1.15f, 1.3f};
 constexpr const wchar_t* kFontLabels[] = {L"Small", L"Normal", L"Large", L"Extra large"};
 
@@ -260,6 +264,50 @@ std::wstring CreateTabFolder() {
         return {};
     }
     return folder;
+}
+
+struct IconResult {
+    std::wstring path;
+    IconBitmap icon;
+};
+
+struct DropResult {
+    std::wstring folder;
+    std::vector<std::wstring> moved;
+    std::vector<std::wstring> failed;
+};
+
+struct MoveItemResult {
+    std::wstring source;
+    std::wstring destination;
+    bool moved = false;
+};
+
+IconBitmap LoadIconForPath(const std::wstring& path) {
+    HICON handle = nullptr;
+    SHFILEINFOW info{};
+    if (SHGetFileInfoW(path.c_str(), 0, &info, sizeof(info), SHGFI_SYSICONINDEX)) {
+        IImageList* images = nullptr;
+        if (SUCCEEDED(SHGetImageList(SHIL_EXTRALARGE, __uuidof(IImageList),
+                                     reinterpret_cast<void**>(&images))) &&
+            images) {
+            if (FAILED(images->GetIcon(info.iIcon, ILD_TRANSPARENT, &handle))) handle = nullptr;
+            images->Release();
+        }
+    }
+
+    if (!handle) {
+        SHFILEINFOW fallback{};
+        if (SHGetFileInfoW(path.c_str(), 0, &fallback, sizeof(fallback),
+                           SHGFI_ICON | SHGFI_LARGEICON)) {
+            handle = fallback.hIcon;
+        }
+    }
+    if (!handle) return {};
+
+    IconBitmap bitmap = IconToPixels(handle);
+    DestroyIcon(handle);
+    return bitmap;
 }
 
 std::wstring UniqueDestination(const std::wstring& folder, const std::wstring& source) {
@@ -698,31 +746,19 @@ int GroupWindow::S(int value) const {
     return static_cast<int>(std::lround(static_cast<float>(value) * TotalScale()));
 }
 
-IconBitmap GroupWindow::LoadItemIcon(const std::wstring& path) const {
-    HICON handle = nullptr;
-    SHFILEINFOW info{};
-    if (SHGetFileInfoW(path.c_str(), 0, &info, sizeof(info), SHGFI_SYSICONINDEX)) {
-        IImageList* images = nullptr;
-        if (SUCCEEDED(SHGetImageList(SHIL_EXTRALARGE, __uuidof(IImageList),
-                                     reinterpret_cast<void**>(&images))) &&
-            images) {
-            if (FAILED(images->GetIcon(info.iIcon, ILD_TRANSPARENT, &handle))) handle = nullptr;
-            images->Release();
+void GroupWindow::RequestIcon(const std::wstring& path) {
+    if (path.empty() || !hwnd_) return;
+    const HWND target = hwnd_;
+    app_.PostIconTask([target, path] {
+        const HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        IconBitmap icon = LoadIconForPath(path);
+        if (SUCCEEDED(initialized)) CoUninitialize();
+        auto* result = new IconResult{path, std::move(icon)};
+        if (!PostMessageW(target, kIconReadyMessage, 0,
+                          reinterpret_cast<LPARAM>(result))) {
+            delete result;
         }
-    }
-
-    if (!handle) {
-        SHFILEINFOW fallback{};
-        if (SHGetFileInfoW(path.c_str(), 0, &fallback, sizeof(fallback),
-                           SHGFI_ICON | SHGFI_LARGEICON)) {
-            handle = fallback.hIcon;
-        }
-    }
-    if (!handle) return {};
-
-    IconBitmap bitmap = IconToPixels(handle);
-    DestroyIcon(handle);
-    return bitmap;
+    });
 }
 
 void GroupWindow::DestroyIcons() {
@@ -789,8 +825,8 @@ void GroupWindow::LoadItems() {
             Item item;
             item.path = path;
             item.name = FileNameOf(path);
-            if (present) item.icon = LoadItemIcon(path);
             tab.items.push_back(std::move(item));
+            if (present) RequestIcon(path);
         }
         tabs_.push_back(std::move(tab));
     }
@@ -810,20 +846,30 @@ void GroupWindow::LoadItems() {
     hovered_add_ = false;
 }
 
-void GroupWindow::AddItemPath(const std::wstring& path) {
-    std::vector<Item>& items = Items();
+void GroupWindow::AddItemPathToTab(Tab& tab, const std::wstring& path) {
     if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return;
-    for (const Item& item : items) {
+    for (const Item& item : tab.items) {
         if (SamePath(item.path, path)) return;
     }
 
     Item item;
     item.path = path;
     item.name = FileNameOf(path);
-    item.icon = LoadItemIcon(path);
-    items.push_back(std::move(item));
+    tab.items.push_back(std::move(item));
+    RequestIcon(path);
+}
+
+void GroupWindow::AddItemPath(const std::wstring& path) {
+    AddItemPathToTab(ActiveTab(), path);
     selected_ = -1;
     hovered_ = -1;
+}
+
+int GroupWindow::FindTabByFolder(const std::wstring& folder) const {
+    for (size_t i = 0; i < tabs_.size(); ++i) {
+        if (SamePath(tabs_[i].folder, folder)) return static_cast<int>(i);
+    }
+    return -1;
 }
 
 bool GroupWindow::OnPathsDropped(const std::vector<std::wstring>& paths, POINT screen_point) {
@@ -851,44 +897,47 @@ bool GroupWindow::OnPathsDropped(const std::vector<std::wstring>& paths, POINT s
         return false;
     }
 
-    bool moved = false;
-    bool failed = false;
-    for (const std::wstring& source : paths) {
-        if (GetFileAttributesW(source.c_str()) == INVALID_FILE_ATTRIBUTES) {
-            failed = true;
-            continue;
-        }
-        const std::wstring destination = UniqueDestination(tab.folder, source);
-        if (destination.empty()) {
-            failed = true;
-            continue;
-        }
-        if (SamePath(source, destination)) {
-            AddItemPath(source);
-            continue;
-        }
-        if (MoveFileExW(source.c_str(), destination.c_str(), MOVEFILE_COPY_ALLOWED)) {
-            AddItemPath(destination);
-            moved = true;
-        } else {
-            failed = true;
-        }
-    }
+    const std::wstring folder = tab.folder;
+    const HWND target = hwnd_;
+    const std::vector<std::wstring> sources = paths;
+    ++pending_operations_;
+    if (!app_.PostFileTask([target, folder, sources] {
+            DropResult result;
+            result.folder = folder;
+            for (const std::wstring& source : sources) {
+                if (GetFileAttributesW(source.c_str()) == INVALID_FILE_ATTRIBUTES) {
+                    result.failed.push_back(source);
+                    continue;
+                }
+                const std::wstring destination = UniqueDestination(folder, source);
+                if (destination.empty()) {
+                    result.failed.push_back(source);
+                    continue;
+                }
+                if (SamePath(source, destination)) {
+                    result.moved.push_back(source);
+                    continue;
+                }
+                if (MoveFileExW(source.c_str(), destination.c_str(), MOVEFILE_COPY_ALLOWED)) {
+                    result.moved.push_back(destination);
+                } else {
+                    result.failed.push_back(source);
+                }
+            }
 
-    if (moved) {
-        app_.NotifyFilesMoved();
-    } else {
-        app_.Save();
-    }
-    Render();
-
-    if (failed) {
+            auto* payload = new DropResult(std::move(result));
+            if (!PostMessageW(target, kDropCompleteMessage, 0,
+                              reinterpret_cast<LPARAM>(payload))) {
+                delete payload;
+            }
+        })) {
+        --pending_operations_;
         MessageBoxW(hwnd_,
-                    L"Some items could not be moved into this tab. They were left in their "
-                    L"original locations and were not added to the group.",
+                    L"Could not start the file move. No files were moved.",
                     L"Desktop Secretary", MB_OK | MB_ICONWARNING);
+        return false;
     }
-    return !failed;
+    return true;
 }
 
 void GroupWindow::PruneMissingItems() {
@@ -933,14 +982,27 @@ void GroupWindow::MoveItemToDesktop(int index) {
             return;
         }
 
-        const std::wstring destination = UniqueDestination(desktop, source);
-        if (destination.empty() ||
-            !MoveFileExW(source.c_str(), destination.c_str(), MOVEFILE_COPY_ALLOWED)) {
+        const HWND target = hwnd_;
+        ++pending_operations_;
+        if (!app_.PostFileTask([target, source, desktop] {
+                const std::wstring destination = UniqueDestination(desktop, source);
+                auto* result = new MoveItemResult{source, destination, false};
+                if (!destination.empty() &&
+                    MoveFileExW(source.c_str(), destination.c_str(), MOVEFILE_COPY_ALLOWED)) {
+                    result->moved = true;
+                }
+                if (!PostMessageW(target, kMoveItemCompleteMessage, 0,
+                                  reinterpret_cast<LPARAM>(result))) {
+                    delete result;
+                }
+            })) {
+            --pending_operations_;
             MessageBoxW(hwnd_,
-                        L"Could not move this item to the Desktop. It stays in the group folder.",
+                        L"Could not start the move to the Desktop. The item stays in the "
+                        L"group.",
                         L"Desktop Secretary", MB_OK | MB_ICONWARNING);
-            return;
         }
+        return;
     }
 
     if (items[index].d2d_icon) items[index].d2d_icon->Release();
@@ -1560,7 +1622,14 @@ void GroupWindow::ShowMenu(POINT screen) {
         app_.NewGroup();
         break;
     case kMenuCloseGroup:
-        DestroyWindow(hwnd_);
+        if (pending_operations_ > 0) {
+            MessageBoxW(hwnd_,
+                        L"A file operation is still running. Wait for it to finish before "
+                        L"hiding this group.",
+                        L"Desktop Secretary", MB_OK | MB_ICONINFORMATION);
+        } else {
+            DestroyWindow(hwnd_);
+        }
         break;
     case kMenuSettings:
         app_.ShowSettings(hwnd_);
@@ -1636,6 +1705,14 @@ void GroupWindow::RenameTab(int index) {
 
 void GroupWindow::CloseTab(int index) {
     if (index < 0 || index >= static_cast<int>(tabs_.size()) || tabs_.size() <= 1) return;
+
+    if (pending_operations_ > 0) {
+        MessageBoxW(hwnd_,
+                    L"A file operation is still running. Wait for it to finish before "
+                    L"closing a tab.",
+                    L"Desktop Secretary", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
 
     if (!tabs_[index].items.empty() || FolderHasEntries(tabs_[index].folder)) {
         MessageBoxW(hwnd_,
@@ -2055,6 +2132,96 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         }
         return DefWindowProcW(hwnd_, message, wparam, lparam);
 
+    case kIconReadyMessage: {
+        auto* result = reinterpret_cast<IconResult*>(lparam);
+        if (!result) return 0;
+        bool changed = false;
+        bool assigned = false;
+        for (Tab& tab : tabs_) {
+            for (Item& item : tab.items) {
+                if (!SamePath(item.path, result->path)) continue;
+                if (item.d2d_icon) {
+                    item.d2d_icon->Release();
+                    item.d2d_icon = nullptr;
+                }
+                if (!assigned) {
+                    item.icon = std::move(result->icon);
+                    assigned = true;
+                } else {
+                    item.icon = result->icon;
+                }
+                item.icon_generation = 0;
+                changed = true;
+            }
+        }
+        delete result;
+        if (changed) Render();
+        return 0;
+    }
+
+    case kDropCompleteMessage: {
+        auto* result = reinterpret_cast<DropResult*>(lparam);
+        if (!result) return 0;
+        if (pending_operations_ > 0) --pending_operations_;
+
+        const int target_index = FindTabByFolder(result->folder);
+        if (target_index >= 0) {
+            active_tab_ = target_index;
+            selected_ = -1;
+            hovered_ = -1;
+            hovered_tab_ = target_index;
+            hovered_add_ = false;
+            for (const std::wstring& path : result->moved) {
+                AddItemPathToTab(tabs_[target_index], path);
+            }
+        }
+
+        const bool had_failures = !result->failed.empty();
+        const bool orphaned = target_index < 0 && !result->moved.empty();
+        app_.NotifyFilesMoved();
+        if (had_failures) {
+            MessageBoxW(hwnd_,
+                        L"Some items could not be moved into this tab. They were left in "
+                        L"their original locations and were not added to the group.",
+                        L"Desktop Secretary", MB_OK | MB_ICONWARNING);
+        } else if (orphaned) {
+            MessageBoxW(hwnd_,
+                        L"Files were moved into the tab folder, but the tab is no longer "
+                        L"open. Reopen the folder to see them.",
+                        L"Desktop Secretary", MB_OK | MB_ICONINFORMATION);
+        }
+        delete result;
+        Render();
+        return 0;
+    }
+
+    case kMoveItemCompleteMessage: {
+        auto* result = reinterpret_cast<MoveItemResult*>(lparam);
+        if (!result) return 0;
+        if (pending_operations_ > 0) --pending_operations_;
+
+        if (result->moved) {
+            for (Tab& tab : tabs_) {
+                for (size_t i = tab.items.size(); i-- > 0;) {
+                    if (!SamePath(tab.items[i].path, result->source)) continue;
+                    if (tab.items[i].d2d_icon) tab.items[i].d2d_icon->Release();
+                    tab.items.erase(tab.items.begin() + static_cast<ptrdiff_t>(i));
+                }
+            }
+            selected_ = -1;
+            hovered_ = -1;
+            app_.NotifyFilesMoved();
+            Render();
+        } else {
+            MessageBoxW(hwnd_,
+                        L"Could not move this item to the Desktop. It stays in the group "
+                        L"folder.",
+                        L"Desktop Secretary", MB_OK | MB_ICONWARNING);
+        }
+        delete result;
+        return 0;
+    }
+
     case WM_ERASEBKGND:
         return 1;
 
@@ -2066,6 +2233,13 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
     }
 
     case WM_CLOSE:
+        if (pending_operations_ > 0) {
+            MessageBoxW(hwnd_,
+                        L"A file operation is still running. Wait for it to finish before "
+                        L"hiding this group.",
+                        L"Desktop Secretary", MB_OK | MB_ICONINFORMATION);
+            return 0;
+        }
         DestroyWindow(hwnd_);
         return 0;
 

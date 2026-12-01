@@ -10,7 +10,7 @@
 struct IDropSink {
     virtual ~IDropSink() = default;
     virtual bool CanMovePaths() const = 0;
-    // Returns true only when every supplied path was accepted/moved.
+    // Returns true when the drop was accepted. Moving may finish asynchronously.
     virtual bool OnPathsDropped(const std::vector<std::wstring>& paths, POINT screen_point) = 0;
 };
 

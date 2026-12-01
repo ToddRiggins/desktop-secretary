@@ -3,8 +3,11 @@
 #include <windows.h>
 #include <shellapi.h>
 
+#include <functional>
 #include <memory>
 #include <vector>
+
+#include "core/worker.h"
 
 #include "core/state.h"
 
@@ -29,6 +32,8 @@ public:
     void ShowAbout(HWND owner) const;
     void CheckForUpdates(HWND owner);
     void NotifyFilesMoved();
+    bool PostFileTask(std::function<void()> task);
+    bool PostIconTask(std::function<void()> task);
     void Save();
     void RequestQuit();
     void NotifyGroupClosed(GroupWindow* group);
@@ -62,4 +67,6 @@ private:
     bool snap_enabled_ = true;
     bool tray_added_ = false;
     bool stopping_ = false;
+    Worker file_worker_;
+    Worker icon_worker_;
 };

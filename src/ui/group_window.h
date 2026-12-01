@@ -32,6 +32,7 @@ public:
     HWND hwnd() const { return hwnd_; }
     std::wstring display_name() const;
     bool needs_save() const { return needs_save_; }
+    size_t pending_operations() const { return pending_operations_; }
     RECT CardRect() const;
 
     void Capture(GroupState& state) const;
@@ -67,9 +68,11 @@ private:
 
     void LoadItems();
     void DestroyIcons();
-    IconBitmap LoadItemIcon(const std::wstring& path) const;
+    void RequestIcon(const std::wstring& path);
+    void AddItemPathToTab(Tab& tab, const std::wstring& path);
     void AddItemPath(const std::wstring& path);
     void MoveItemToDesktop(int index);
+    int FindTabByFolder(const std::wstring& folder) const;
 
     bool EnsureTarget(int width, int height);
     void ReleaseTarget();
@@ -149,4 +152,5 @@ private:
     int pressed_item_ = -1;
     POINT press_point_{};
     bool item_drag_armed_ = false;
+    int pending_operations_ = 0;
 };

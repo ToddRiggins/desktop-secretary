@@ -9,6 +9,7 @@ add_executable(desktop-secretary WIN32
     src/core/state.cpp
     src/core/strings.cpp
     src/core/app_paths.cpp
+    src/core/worker.cpp
     src/ui/group_window.cpp
     src/ui/drop_target.cpp
     src/ui/drag_source.cpp
