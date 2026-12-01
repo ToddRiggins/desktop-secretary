@@ -21,40 +21,94 @@ constexpr int kFontCombo = 100;
 constexpr int kStartupCheck = 101;
 constexpr int kSnapCheck = 102;
 
-bool StartupEnabled() {
-    HKEY key = nullptr;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunKey, 0, KEY_READ, &key) != ERROR_SUCCESS) {
-        return false;
-    }
-    wchar_t value[1024] = {};
-    DWORD size = sizeof(value);
-    DWORD type = 0;
-    const LONG result = RegQueryValueExW(key, StartupRunValue(), nullptr, &type,
-                                         reinterpret_cast<BYTE*>(value), &size);
-    RegCloseKey(key);
-    return result == ERROR_SUCCESS && type == REG_SZ;
+bool CurrentStartupCommand(std::wstring& command) {
+    wchar_t path[MAX_PATH] = {};
+    const DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
+    if (length == 0 || length >= MAX_PATH) return false;
+    command = L"\"" + std::wstring(path, length) + L"\"";
+    return true;
 }
 
-void SetStartupEnabled(bool enabled) {
+bool ReadStartupValue(std::wstring& value) {
     HKEY key = nullptr;
-    if (RegCreateKeyExW(HKEY_CURRENT_USER, kRunKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr,
-                        &key, nullptr) != ERROR_SUCCESS) {
-        return;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunKey, 0, KEY_QUERY_VALUE, &key) !=
+        ERROR_SUCCESS) {
+        return false;
     }
 
-    if (enabled) {
-        wchar_t path[MAX_PATH] = {};
-        const DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
-        if (length > 0 && length < MAX_PATH) {
-            std::wstring command = L"\"" + std::wstring(path, length) + L"\"";
-            RegSetValueExW(key, StartupRunValue(), 0, REG_SZ,
-                           reinterpret_cast<const BYTE*>(command.c_str()),
-                           static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t)));
-        }
-    } else {
-        RegDeleteValueW(key, StartupRunValue());
-    }
+    wchar_t buffer[1024] = {};
+    DWORD size = sizeof(buffer);
+    DWORD type = 0;
+    const LONG result = RegQueryValueExW(key, StartupRunValue(), nullptr, &type,
+                                         reinterpret_cast<BYTE*>(buffer), &size);
     RegCloseKey(key);
+    if (result != ERROR_SUCCESS || type != REG_SZ || size < sizeof(wchar_t)) return false;
+
+    value.assign(buffer, size / sizeof(wchar_t));
+    while (!value.empty() && value.back() == L'\0') value.pop_back();
+    return !value.empty();
+}
+
+bool StartupEnabled() {
+    std::wstring expected;
+    if (!CurrentStartupCommand(expected)) return false;
+
+    std::wstring stored;
+    if (!ReadStartupValue(stored)) return false;
+    return CompareStringOrdinal(expected.c_str(), -1, stored.c_str(), -1, TRUE) ==
+           CSTR_EQUAL;
+}
+
+bool SetStartupEnabled(bool enabled) {
+    HKEY key = nullptr;
+
+    if (!enabled) {
+        const LONG open = RegOpenKeyExW(HKEY_CURRENT_USER, kRunKey, 0,
+                                        KEY_SET_VALUE | KEY_QUERY_VALUE, &key);
+        if (open == ERROR_FILE_NOT_FOUND) return true;
+        if (open != ERROR_SUCCESS) return false;
+
+        const LONG deleted = RegDeleteValueW(key, StartupRunValue());
+        if (deleted != ERROR_SUCCESS && deleted != ERROR_FILE_NOT_FOUND) {
+            RegCloseKey(key);
+            return false;
+        }
+
+        DWORD size = 0;
+        const LONG query =
+            RegQueryValueExW(key, StartupRunValue(), nullptr, nullptr, nullptr, &size);
+        RegCloseKey(key);
+        return query == ERROR_FILE_NOT_FOUND;
+    }
+
+    std::wstring command;
+    if (!CurrentStartupCommand(command)) return false;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, kRunKey, 0, nullptr, 0,
+                        KEY_SET_VALUE | KEY_QUERY_VALUE, nullptr, &key,
+                        nullptr) != ERROR_SUCCESS) {
+        return false;
+    }
+
+    const DWORD bytes = static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t));
+    if (RegSetValueExW(key, StartupRunValue(), 0, REG_SZ,
+                       reinterpret_cast<const BYTE*>(command.c_str()), bytes) !=
+        ERROR_SUCCESS) {
+        RegCloseKey(key);
+        return false;
+    }
+
+    wchar_t buffer[1024] = {};
+    DWORD size = sizeof(buffer);
+    DWORD type = 0;
+    const LONG query = RegQueryValueExW(key, StartupRunValue(), nullptr, &type,
+                                        reinterpret_cast<BYTE*>(buffer), &size);
+    RegCloseKey(key);
+    if (query != ERROR_SUCCESS || type != REG_SZ || size < sizeof(wchar_t)) return false;
+
+    std::wstring stored(buffer, size / sizeof(wchar_t));
+    while (!stored.empty() && stored.back() == L'\0') stored.pop_back();
+    return CompareStringOrdinal(command.c_str(), -1, stored.c_str(), -1, TRUE) ==
+           CSTR_EQUAL;
 }
 
 struct SettingsState {
@@ -129,12 +183,18 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wparam, LPARAM l
         if (LOWORD(wparam) == IDOK) {
             const int selected = static_cast<int>(
                 SendMessageW(state->combo, CB_GETCURSEL, 0, 0));
+            const bool startup =
+                IsDlgButtonChecked(window, kStartupCheck) == BST_CHECKED;
+            if (!SetStartupEnabled(startup)) {
+                MessageBoxW(window,
+                            L"Could not update the Windows startup setting. The registry "
+                            L"entry could not be written or verified.",
+                            L"Desktop Secretary", MB_OK | MB_ICONWARNING);
+                return 0;
+            }
             if (selected >= 0 && selected < 4) {
                 state->app->SetUserScale(kFontScales[selected]);
             }
-            const bool startup =
-                IsDlgButtonChecked(window, kStartupCheck) == BST_CHECKED;
-            SetStartupEnabled(startup);
             state->app->SetSnapEnabled(
                 IsDlgButtonChecked(window, kSnapCheck) == BST_CHECKED);
             state->done = true;
