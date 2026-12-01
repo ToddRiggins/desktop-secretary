@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(DesktopSecretary VERSION 0.1.0 LANGUAGES CXX RC)
+project(DesktopSecretary VERSION 0.2.0 LANGUAGES CXX RC)
 
 add_executable(desktop-secretary WIN32
     src/main.cpp
@@ -10,6 +10,8 @@ add_executable(desktop-secretary WIN32
     src/core/strings.cpp
     src/ui/group_window.cpp
     src/ui/drop_target.cpp
+    src/ui/drag_source.cpp
+    src/ui/settings_dialog.cpp
     resources/app.rc
 )
 

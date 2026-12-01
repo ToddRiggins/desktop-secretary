@@ -11,8 +11,12 @@
 
 ## Data rules
 
-- A group is a view of files that already exist. Never move, copy, rename, or
-  delete a file as a side effect of showing or rearranging a group.
+- Tabs own real folders under `%LOCALAPPDATA%\Desktop Secretary\Groups\<guid>`.
+  Dropping a file on a tab moves it into that folder; the desktop icon disappears.
+- Dragging an item out lets the drop target move the file. Prune stale references
+  when paths disappear.
+- Never copy files implicitly and never delete a file when an item is removed
+  from a tab; removal only forgets the reference.
 - Read the Desktop path literally as `%USERPROFILE%\Desktop`.
 - No OneDrive / Known Folder redirection support. Do not add it.
 - No telemetry, network calls, or background services unless the task

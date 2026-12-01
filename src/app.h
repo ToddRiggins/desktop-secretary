@@ -20,6 +20,10 @@ public:
 
     void NewGroup();
     void SetUserScale(float scale);
+    void ShowSettings(HWND owner);
+    void ShowDocumentation(HWND owner) const;
+    void ShowAbout(HWND owner) const;
+    void NotifyFilesMoved();
     void Save();
     void RequestQuit();
     void NotifyGroupClosed(HWND window);

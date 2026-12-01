@@ -5,6 +5,7 @@
 
 struct TabState {
     std::wstring title;
+    std::wstring folder;
     std::vector<std::wstring> paths;
 };
 
@@ -12,6 +13,8 @@ struct GroupState {
     std::wstring title;
     int x = 120;
     int y = 120;
+    int width = 520;
+    int height = 420;
     int active_tab = 0;
     std::vector<TabState> tabs;
 };

@@ -32,7 +32,9 @@ public:
 
     void Capture(GroupState& state) const;
     void ApplyUserScale(float scale);
+    bool CanMovePaths() const override { return true; }
     void OnPathsDropped(const std::vector<std::wstring>& paths) override;
+    void PruneMissingItems();
 
 private:
     struct Item {
@@ -46,6 +48,7 @@ private:
 
     struct Tab {
         std::wstring title;
+        std::wstring folder;
         std::vector<Item> items;
         int start_row = 0;
     };
@@ -61,7 +64,7 @@ private:
     void LoadItems();
     void DestroyIcons();
     IconBitmap LoadItemIcon(const std::wstring& path) const;
-    void AddPaths(const std::vector<std::wstring>& paths);
+    void AddItemPath(const std::wstring& path);
     void RemoveItem(int index);
 
     bool EnsureTarget(int width, int height);
@@ -83,6 +86,21 @@ private:
     void SwitchTab(int index);
     void ScrollBy(int rows);
     int MaxStartRow() const;
+    int Columns() const;
+    int Rows() const;
+    enum class ResizeEdge {
+        None,
+        Left,
+        Right,
+        Top,
+        Bottom,
+        TopLeft,
+        TopRight,
+        BottomLeft,
+        BottomRight
+    };
+    ResizeEdge HitResizeEdge(int x, int y) const;
+    void UpdateResize(POINT cursor);
     int HitTab(int x, int y) const;
     bool HitAddTab(int x, int y) const;
     float TotalScale() const;
@@ -101,6 +119,15 @@ private:
     UINT dpi_ = 96;
     int initial_x_ = 120;
     int initial_y_ = 120;
+    int card_w_ = 520;
+    int card_h_ = 420;
+    int columns_ = 4;
+    int rows_ = 3;
+    ResizeEdge resizing_ = ResizeEdge::None;
+    POINT resize_cursor_{};
+    RECT resize_window_{};
+    int resize_card_w_ = 0;
+    int resize_card_h_ = 0;
     int selected_ = -1;
     int hovered_ = -1;
     int hovered_tab_ = -1;
@@ -115,4 +142,7 @@ private:
     bool dragging_ = false;
     POINT drag_cursor_{};
     RECT drag_window_{};
+    int pressed_item_ = -1;
+    POINT press_point_{};
+    bool item_drag_armed_ = false;
 };

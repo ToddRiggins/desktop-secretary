@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desktop Secretary — Manual</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: #141924;
+    --panel-2: #1b2230;
+    --text: #e9edf5;
+    --muted: #9aa6b8;
+    --line: rgba(255,255,255,.08);
+    --accent: #62cdfd;
+    --accent-2: #a78bfa;
+    --ok: #46d39a;
+    --warn: #f4c76b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1000px 500px at 15% -10%, rgba(98,205,253,.16), transparent 60%),
+      radial-gradient(900px 500px at 85% 0%, rgba(167,139,250,.14), transparent 55%),
+      var(--bg);
+    color: var(--text);
+    font: 16px/1.6 "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 40px 24px 80px; }
+  .hero {
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    padding: 36px;
+    background: linear-gradient(135deg, rgba(98,205,253,.12), rgba(167,139,250,.10) 55%, rgba(20,25,36,.75));
+    box-shadow: 0 30px 80px rgba(0,0,0,.35);
+  }
+  .brand { display: flex; align-items: center; gap: 14px; color: var(--accent); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; font-size: 12px; }
+  .logo { width: 38px; height: 38px; }
+  h1 { font-size: 44px; line-height: 1.1; margin: 18px 0 8px; letter-spacing: -.02em; }
+  .sub { color: var(--muted); font-size: 18px; max-width: 620px; margin: 0 0 22px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { border: 1px solid var(--line); background: rgba(255,255,255,.04); color: var(--muted); padding: 5px 11px; border-radius: 999px; font-size: 12px; }
+  .chip strong { color: var(--text); font-weight: 600; }
+  h2 { font-size: 22px; margin: 44px 0 12px; padding-left: 12px; border-left: 3px solid var(--accent); }
+  h3 { font-size: 16px; margin: 24px 0 8px; color: #fff; }
+  p { margin: 10px 0; }
+  a { color: var(--accent); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin: 18px 0; }
+  .card {
+    background: linear-gradient(180deg, var(--panel-2), var(--panel));
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 18px;
+  }
+  .card h3 { margin-top: 0; }
+  .card p { color: var(--muted); margin: 6px 0 0; font-size: 14px; }
+  code, pre {
+    font-family: "Cascadia Mono", Consolas, monospace;
+    font-size: 13px;
+  }
+  code { background: rgba(255,255,255,.06); padding: 2px 6px; border-radius: 6px; color: #d6e4ff; }
+  pre {
+    background: #0d1119;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 14px 16px;
+    overflow: auto;
+    color: #cfe0ff;
+  }
+  table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 14px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+  kbd {
+    background: #0d1119; border: 1px solid var(--line); border-bottom-width: 2px;
+    border-radius: 6px; padding: 1px 6px; font-size: 12px; font-family: inherit;
+  }
+  .note { border: 1px solid rgba(244,199,107,.35); background: rgba(244,199,107,.08); border-radius: 12px; padding: 14px 16px; color: #f6e3b8; font-size: 14px; }
+  .ok { border-color: rgba(70,211,154,.35); background: rgba(70,211,154,.08); color: #c9f5e3; }
+  .mock {
+    border: 1px solid var(--line); border-radius: 18px; overflow: hidden;
+    background: linear-gradient(180deg, rgba(40,44,52,.9), rgba(22,25,31,.95));
+    margin: 18px 0;
+  }
+  .mock-tabs { display: flex; gap: 6px; padding: 10px 12px 0; }
+  .mock-tab { flex: 1; text-align: center; padding: 8px 6px; border-radius: 6px 6px 0 0; background: rgba(255,255,255,.05); color: var(--muted); font-size: 13px; }
+  .mock-tab.on { background: rgba(255,255,255,.14); color: #fff; box-shadow: inset 0 -2px 0 var(--accent); }
+  .mock-body { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 18px; border-top: 1px solid var(--line); }
+  .mock-item { background: rgba(255,255,255,.06); border-radius: 10px; height: 74px; }
+  .footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); margin-top: 48px; padding-top: 18px; }
+  @media (max-width: 600px) {
+    h1 { font-size: 32px; }
+    .hero { padding: 24px; }
+    .mock-body { grid-template-columns: repeat(2, 1fr); }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+        <rect x="3" y="8" width="42" height="32" rx="8" fill="#1b2230" stroke="#62cdfd" stroke-width="2"/>
+        <rect x="8" y="4" width="14" height="7" rx="3.5" fill="#62cdfd"/>
+        <rect x="26" y="4" width="14" height="7" rx="3.5" fill="#3a4356"/>
+        <rect x="10" y="16" width="9" height="9" rx="2" fill="#f4c76b"/>
+        <rect x="22" y="16" width="9" height="9" rx="2" fill="#a78bfa"/>
+        <rect x="34" y="16" width="4" height="9" rx="2" fill="#62cdfd"/>
+        <rect x="10" y="28" width="28" height="3" rx="1.5" fill="#3a4356"/>
+      </svg>
+      Desktop Secretary
+    </div>
+    <h1>Your desktop,<br>grouped by tabs.</h1>
+    <p class="sub">A native Windows organizer built from small, translucent group windows.
+      Drop real files into a tab, drag them back out, and let the desktop stay clean.</p>
+    <div class="chips">
+      <span class="chip"><strong>Version</strong> 0.2.0</span>
+      <span class="chip"><strong>Windows</strong> 10 / 11 x64</span>
+      <span class="chip"><strong>Rendering</strong> Direct2D + DirectWrite</span>
+      <span class="chip"><strong>License</strong> MIT</span>
+    </div>
+  </header>
+
+  <h2>What it is</h2>
+  <p>Desktop Secretary groups files and folders into rounded group windows. A group can
+    hold several tabs. Every tab has its own backing folder, and items dropped on a tab
+    are <strong>moved</strong> into that folder — they leave the Desktop, so the desktop
+    icon disappears.</p>
+
+  <div class="mock" aria-hidden="true">
+    <div class="mock-tabs">
+      <div class="mock-tab on">Work</div>
+      <div class="mock-tab">Games</div>
+      <div class="mock-tab">Archive</div>
+      <div class="mock-tab" style="flex:0 0 34px">+</div>
+    </div>
+    <div class="mock-body">
+      <div class="mock-item"></div><div class="mock-item"></div>
+      <div class="mock-item"></div><div class="mock-item"></div>
+      <div class="mock-item"></div><div class="mock-item"></div>
+      <div class="mock-item"></div><div class="mock-item"></div>
+    </div>
+  </div>
+
+  <h2>Install</h2>
+  <p>Download <code>DesktopSecretary-Setup-0.2.0.exe</code> from the repository's
+    Releases page and run it. The installer is per-user and does not require
+    administrator rights.</p>
+  <p>It installs to <code>%LOCALAPPDATA%\Programs\Desktop Secretary</code>, adds a Start
+    menu shortcut, and creates an uninstaller in Windows Settings → Apps.</p>
+  <div class="note ok">No Node.js, Electron, Godot, or runtime prerequisite. The app is a
+    single native executable.</div>
+
+  <h2>First run</h2>
+  <ol>
+    <li>Start <strong>Desktop Secretary</strong> from the Start menu or desktop shortcut.</li>
+    <li>A group window appears with one tab. Use <strong>+</strong> in the top bar to add tabs.</li>
+    <li>Drag files or folders from the Desktop or File Explorer onto a tab. They are moved
+      into that tab's folder and disappear from the Desktop.</li>
+    <li>Double-click an item to open it.</li>
+  </ol>
+
+  <h2>Tabs</h2>
+  <table>
+    <tr><th>Action</th><th>How</th></tr>
+    <tr><td>Switch tab</td><td>Click the tab.</td></tr>
+    <tr><td>Add a tab</td><td>Click <strong>+</strong> or right-click → <em>New tab</em>; give it a name.</td></tr>
+    <tr><td>Rename a tab</td><td>Double-click the tab, or right-click → <em>Rename tab…</em>.</td></tr>
+    <tr><td>Close a tab</td><td>Right-click → <em>Close tab</em>. The last tab cannot be closed.</td></tr>
+  </table>
+  <p>Each tab has a separate folder under <code>%LOCALAPPDATA%\Desktop Secretary\Groups</code>.
+    The tab's name is only a label; the folder is not renamed when the tab is.</p>
+
+  <h2>Moving items in and out</h2>
+  <ul>
+    <li><strong>Into a group:</strong> drag a Desktop item onto the active tab. The file is
+      moved into that tab's folder. The desktop icon disappears; the item stays visible in
+      the group.</li>
+    <li><strong>Out of a group:</strong> drag an item from the group to the Desktop or to a
+      folder in File Explorer. Windows moves the file there and the group removes the stale
+      entry.</li>
+    <li><strong>Between groups:</strong> drag from one group to another. The destination
+      moves the file into its folder; the source group drops the stale reference.</li>
+  </ul>
+  <div class="note">Only drag items you intend to move. A group item is a real file in a
+    real folder, not a shortcut. Deleting it from the group folder deletes the file.</div>
+
+  <h2>Resize, move, scroll</h2>
+  <ul>
+    <li>Hover an edge or corner of a group until the resize cursor appears, then drag to
+      resize. The grid adds or removes rows and columns automatically.</li>
+    <li>Drag an empty part of the card to move the group.</li>
+    <li>Use the mouse wheel or the scrollbar to reach more items.</li>
+    <li>Position, size, tabs, active tab, and font scale are saved automatically.</li>
+  </ul>
+
+  <h2>Settings</h2>
+  <p>Right-click a group or the tray icon and choose <strong>Settings…</strong>.</p>
+  <table>
+    <tr><th>Option</th><th>Effect</th></tr>
+    <tr><td>Font size</td><td>Small / Normal / Large / Extra large; applies to every group.</td></tr>
+    <tr><td>Start Desktop Secretary with Windows</td><td>Adds or removes the per-user Run entry.</td></tr>
+  </table>
+
+  <h2>Menus</h2>
+  <table>
+    <tr><th>Item</th><th>Action</th></tr>
+    <tr><td>Open / Copy path / Show in Explorer</td><td>Standard actions for the item under the pointer.</td></tr>
+    <tr><td>Remove from group</td><td>Removes the entry from the tab. The file stays in the tab's folder.</td></tr>
+    <tr><td>Font size</td><td>Scale all group text.</td></tr>
+    <tr><td>New tab / New group / Close group</td><td>Manage the window and tabs.</td></tr>
+    <tr><td>Settings…</td><td>Font size and Windows startup.</td></tr>
+    <tr><td>Documentation</td><td>Opens this manual.</td></tr>
+    <tr><td>About Desktop Secretary</td><td>Version and license information.</td></tr>
+  </table>
+
+  <h2>Data and privacy</h2>
+  <table>
+    <tr><th>Path</th><th>Contents</th></tr>
+    <tr><td><code>%APPDATA%\Desktop Secretary\state.ini</code></td><td>Group positions, sizes, tabs, active tab, font scale.</td></tr>
+    <tr><td><code>%LOCALAPPDATA%\Desktop Secretary\Groups\&lt;guid&gt;</code></td><td>Files moved into tabs, one folder per tab.</td></tr>
+    <tr><td><code>%LOCALAPPDATA%\Programs\Desktop Secretary</code></td><td>Installed application and this manual.</td></tr>
+  </table>
+  <p>No telemetry, no cloud service, no account. OneDrive Known Folder Redirection is not
+    supported: the app reads <code>%USERPROFILE%\Desktop</code> literally.</p>
+
+  <h2>Uninstall</h2>
+  <ol>
+    <li>Open Windows <strong>Settings → Apps → Installed apps</strong>.</li>
+    <li>Select <strong>Desktop Secretary</strong> → <strong>Uninstall</strong>.</li>
+    <li>The program, shortcuts, and Run entry are removed.</li>
+  </ol>
+  <div class="note">Your grouped files are not deleted by the uninstaller. They remain in
+    <code>%LOCALAPPDATA%\Desktop Secretary\Groups</code>. Move them back to the Desktop
+    before deleting that folder.</div>
+
+  <h2>Build from source</h2>
+  <pre>cmake -S . -B build -G "Visual Studio 18 2026" -A x64
+cmake --build build --config Release
+build\Release\DesktopSecretary.exe</pre>
+  <p>Requires Windows 10/11 x64, Visual Studio C++ tools, and the Windows 10/11 SDK.</p>
+
+  <h2>Troubleshooting</h2>
+  <ul>
+    <li><strong>A dropped file is missing from the Desktop:</strong> look in the tab's
+      folder under <code>%LOCALAPPDATA%\Desktop Secretary\Groups</code>.</li>
+    <li><strong>An item disappeared after a drag:</strong> it was moved to the drop target,
+      or the source path no longer exists. The group prunes stale entries on the next save.</li>
+    <li><strong>Text is soft:</strong> use Settings → Font size. The app is per-monitor DPI
+      aware and renders at physical pixel size.</li>
+  </ul>
+
+  <div class="footer">
+    Desktop Secretary 0.2.0 · MIT License · Built with Win32, Direct2D, and DirectWrite.
+  </div>
+</div>
+</body>
+</html>

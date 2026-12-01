@@ -9,6 +9,7 @@
 
 struct IDropSink {
     virtual ~IDropSink() = default;
+    virtual bool CanMovePaths() const = 0;
     virtual void OnPathsDropped(const std::vector<std::wstring>& paths) = 0;
 };
 

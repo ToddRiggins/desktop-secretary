@@ -6,6 +6,7 @@
 
 #include "core/desktop.h"
 #include "ui/group_window.h"
+#include "ui/settings_dialog.h"
 
 namespace {
 
@@ -16,6 +17,9 @@ constexpr UINT kQuitMessage = WM_APP + 3;
 constexpr UINT kTrayNewGroup = 1;
 constexpr UINT kTrayShowAll = 2;
 constexpr UINT kTrayExit = 3;
+constexpr UINT kTraySettings = 4;
+constexpr UINT kTrayDocumentation = 5;
+constexpr UINT kTrayAbout = 6;
 constexpr UINT kFontFirst = 100;
 
 constexpr float kFontScales[] = {0.9f, 1.0f, 1.15f, 1.3f};
@@ -49,7 +53,6 @@ bool App::Init() {
         group.title = L"Desktop";
         TabState tab;
         tab.title = L"Desktop";
-        tab.paths = DesktopPaths();
         group.tabs.push_back(std::move(tab));
         group.active_tab = 0;
         group.x = work.right - static_cast<int>(std::lround(600.0 * user_scale_)) - 60;
@@ -153,6 +156,10 @@ void App::ShowTrayMenu() {
     }
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(fonts), L"Font size");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, kTraySettings, L"Settings...");
+    AppendMenuW(menu, MF_STRING, kTrayDocumentation, L"Documentation");
+    AppendMenuW(menu, MF_STRING, kTrayAbout, L"About Desktop Secretary");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kTrayExit, L"Exit Desktop Secretary");
 
     POINT point{};
@@ -169,6 +176,12 @@ void App::ShowTrayMenu() {
         ShowAll();
     } else if (command >= kFontFirst && command < kFontFirst + 4) {
         SetUserScale(kFontScales[command - kFontFirst]);
+    } else if (command == kTraySettings) {
+        ShowSettings(host_);
+    } else if (command == kTrayDocumentation) {
+        ShowDocumentation(host_);
+    } else if (command == kTrayAbout) {
+        ShowAbout(host_);
     } else if (command == kTrayExit) {
         RequestQuit();
     }
@@ -211,6 +224,60 @@ void App::SetUserScale(float scale) {
         group->ApplyUserScale(user_scale_);
     }
     Save();
+}
+
+void App::NotifyFilesMoved() {
+    for (std::unique_ptr<GroupWindow>& group : groups_) {
+        group->PruneMissingItems();
+    }
+    Save();
+}
+
+void App::ShowSettings(HWND owner) {
+    HWND target = owner;
+    if (!target || target == host_) {
+        for (const std::unique_ptr<GroupWindow>& group : groups_) {
+            if (group->hwnd() && IsWindowVisible(group->hwnd())) {
+                target = group->hwnd();
+                break;
+            }
+        }
+    }
+    if (!target) target = GetDesktopWindow();
+    ShowSettingsDialog(target, *this);
+}
+
+void App::ShowDocumentation(HWND owner) const {
+    wchar_t exe[MAX_PATH] = {};
+    const DWORD length = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    if (length == 0 || length >= MAX_PATH) return;
+    std::wstring directory(exe, length);
+    const size_t cut = directory.find_last_of(L"\\");
+    if (cut != std::wstring::npos) directory.resize(cut);
+
+    const std::wstring candidates[] = {
+        directory + L"\\docs\\manual.html",
+        directory + L"\\..\\..\\docs\\manual.html",
+        directory + L"\\..\\docs\\manual.html",
+    };
+    for (const std::wstring& path : candidates) {
+        if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            ShellExecuteW(owner, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            return;
+        }
+    }
+    MessageBoxW(owner, L"The documentation file was not found.\n\nExpected docs\\manual.html "
+                       L"next to the application.",
+                L"Desktop Secretary", MB_OK | MB_ICONWARNING);
+}
+
+void App::ShowAbout(HWND owner) const {
+    MessageBoxW(owner,
+                L"Desktop Secretary 0.2.0\n\n"
+                L"A native C++ Windows desktop organizer with tabbed groups, Direct2D "
+                L"rendering, and reference-only Desktop items.\n\n"
+                L"MIT License. No telemetry, no cloud, no OneDrive.",
+                L"About Desktop Secretary", MB_OK | MB_ICONINFORMATION);
 }
 
 void App::Save() {

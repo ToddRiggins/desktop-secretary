@@ -1,38 +1,104 @@
-# Desktop Secretary
+<p align="center">
+  <img src="docs/banner.svg" alt="Desktop Secretary — tabbed desktop groups for Windows" width="100%">
+</p>
 
-A native Windows desktop organizer: small, rounded, translucent **group
-windows** that hold references to files already on your Desktop.
+<p align="center">
+  <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%20%2F%2011-62cdfd?style=flat-square&logo=windows&logoColor=white">
+  <img alt="C++20" src="https://img.shields.io/badge/C%2B%2B-20-a78bfa?style=flat-square&logo=cplusplus&logoColor=white">
+  <img alt="Direct2D + DirectWrite" src="https://img.shields.io/badge/Direct2D-DirectWrite-62cdfd?style=flat-square">
+  <img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-46d39a?style=flat-square">
+  <img alt="MIT License" src="https://img.shields.io/badge/license-MIT-f4c76b?style=flat-square">
+</p>
 
-Status: **pre-alpha 0.1.0**. The Godot 2.0.x application and its releases were
-retired on 2026-12-01; this repository is the C++ rewrite.
+<p align="center">
+  <a href="#install"><strong>Install</strong></a> ·
+  <a href="docs/manual.html"><strong>Manual</strong></a> ·
+  <a href="#build-from-source"><strong>Build</strong></a> ·
+  <a href="#how-items-move"><strong>How moves work</strong></a>
+</p>
 
-## What it does
+---
 
-- Each group is a layered, rounded card that lists real files and folders.
-  Items are references; the app never moves or copies a file on its own.
-- Tabs run across the top of each group, replacing the title bar. Click a tab to
-  switch; double-click or right-click a tab to rename or close it; **+** adds a
-  tab. Only the active tab's items are shown.
-- Drag files or folders from Explorer onto a group to add them to the active
-  tab. The drop is a link, so Explorer keeps the source untouched.
-- Double-click an item to open it. The right-click menu has Open, Copy path,
-  Show in Explorer, Remove from group, Font size, New tab, New group, Close
-  group, and Exit.
-- One inset canvas holds all items. Groups scroll vertically with the mouse
-  wheel and an Explorer-style scrollbar (drag the thumb or click the track).
-- Text is rendered with DirectWrite on a Direct2D surface at physical pixel
-  size, so it stays crisp at every DPI and font scale.
-- Groups are ordinary windows, not always-on-top: other applications cover
-  them normally.
-- Group position, tabs, active tab, contents, and font size are saved to
-  `%APPDATA%\Desktop Secretary\state.ini`.
-- A tray icon offers New group, Show all groups, Font size, and Exit.
-- Per-monitor DPI aware. No OneDrive / Known Folder redirection: the Desktop
-  path is read literally as `%USERPROFILE%\Desktop`.
+**Desktop Secretary** is a native Windows desktop organizer built from small,
+translucent group windows with **tabs**. Each tab owns a real folder. Drop files
+or folders onto a tab and they are **moved** into that folder — the Desktop icon
+disappears and the group keeps them one click away.
 
-## Build
+No Electron. No Godot. No runtime. A single C++20 executable using Win32,
+Direct2D, and DirectWrite.
 
-Windows 10/11 x64 with Visual Studio C++ tools (MSVC 19.4x or newer).
+## ✨ What it does
+
+| | |
+|---|---|
+| 🗂️ **Tabbed groups** | Every group has a flat, equal-width tab strip. Add, rename, and close tabs. |
+| 📥 **Move-in, not link-in** | Dropping an item moves it into the active tab's folder under `%LOCALAPPDATA%`. |
+| 📤 **Drag back out** | Drag any item to the Desktop or Explorer; Windows moves it there and the group prunes it. |
+| 🖱️ **Resizable cards** | Drag any edge or corner. The grid adds rows/columns as the card grows. |
+| 🪟 **Window behavior** | Ordinary windows, not always-on-top. Other apps cover them normally. |
+| 🔍 **Crisp text** | DirectWrite on a Direct2D surface at physical pixel size, per-monitor DPI aware. |
+| 🌒 **Translucent shell** | Rounded, layered card with an inset canvas and a compact status bar. |
+| 🔒 **Private by design** | No telemetry, no account, no cloud, and no OneDrive redirection. |
+
+## 📦 Install
+
+1. Open **Releases** and download `DesktopSecretary-Setup-0.2.0.exe`.
+2. Run it. The installer is per-user and needs no administrator rights.
+3. Launch **Desktop Secretary** from the Start menu.
+
+The installer places the app in `%LOCALAPPDATA%\Programs\Desktop Secretary`,
+adds Start-menu and optional desktop shortcuts, and registers an uninstaller in
+**Settings → Apps**.
+
+## 🚀 Quick start
+
+1. Click **+** in the tab strip to create a tab and give it a name.
+2. Drag files or folders from the Desktop onto that tab.
+   They move into the tab's folder and leave the Desktop.
+3. Double-click an item to open it.
+4. Drag an item out to the Desktop or an Explorer window to move it back.
+5. Drag an empty part of the card to move it; drag an edge to resize it.
+
+## 🧭 How items move
+
+```text
+Desktop                              %LOCALAPPDATA%\Desktop Secretary\Groups
+┌──────────────┐   drop on tab      ┌──────────────────────────────────────┐
+│ report.docx  │ ─────────────────▶ │ {guid}\report.docx                   │
+└──────────────┘   MoveFileEx       └──────────────────────────────────────┘
+      icon disappears                         shown in the tab
+```
+
+- **Into a group:** the file is moved into the active tab's backing folder.
+- **Out of a group:** the drop target (Desktop or Explorer) moves the file; the
+  group removes the stale entry.
+- **Between groups:** the destination moves the file into its folder; the source
+  group prunes it.
+- Files are never copied by the app, and group entries are not shortcuts.
+  Removing a file from its group folder deletes it.
+
+## ⚙️ Settings
+
+Right-click a group or the tray icon → **Settings…**
+
+- **Font size:** Small / Normal / Large / Extra large.
+- **Start Desktop Secretary with Windows:** per-user Run entry.
+
+**Documentation** opens the built-in manual; **About Desktop Secretary** shows
+version and license details.
+
+## 🗃️ Data locations
+
+| Path | Contents |
+|---|---|
+| `%APPDATA%\Desktop Secretary\state.ini` | Group positions, sizes, tabs, active tab, font scale |
+| `%LOCALAPPDATA%\Desktop Secretary\Groups\<guid>` | Files moved into tabs |
+| `%LOCALAPPDATA%\Programs\Desktop Secretary` | Installed app and manual |
+
+## 🛠️ Build from source
+
+Requirements: Windows 10/11 x64 and Visual Studio C++ tools (MSVC 19.4x+ with
+the Windows SDK).
 
 ```bat
 cmake -S . -B build -G "Visual Studio 18 2026" -A x64
@@ -40,31 +106,43 @@ cmake --build build --config Release
 build\Release\DesktopSecretary.exe
 ```
 
-With Visual Studio 2022, use the `Visual Studio 17 2022` generator. If `cmake`
-is not on `PATH`, use the copy shipped with Visual Studio under
-`Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin`.
+For Visual Studio 2022 use the `Visual Studio 17 2022` generator. If `cmake` is
+not on `PATH`, use the copy shipped with Visual Studio.
 
-## Layout
+Build the installer with [Inno Setup 6](https://jrsoftware.org/isinfo.php):
+
+```bat
+ISCC.exe installer\DesktopSecretary.iss
+```
+
+Output: `dist\DesktopSecretary-Setup-0.2.0.exe`.
+
+## 🧱 Repository layout
 
 ```text
 src/main.cpp             entry point, OLE lifetime
-src/app.*                app instance, tray, group lifecycle, state saving
+src/app.*                tray, groups, settings, documentation, about
 src/core/desktop.*       literal Desktop enumeration
-src/core/state.*         UTF-16 state file read/write
+src/core/state.*         versioned state file (groups, tabs, folders)
 src/core/strings.*       path helpers
-src/ui/group_window.*    layered group card: draw, hit test, menu, scroll
-src/ui/drop_target.*     OLE drop target (references only, LINK effect)
-resources/app.rc         icon, manifest, version info
-resources/app.manifest   PerMonitorV2 DPI, long paths, common controls v6
+src/ui/group_window.*    layered Direct2D card, tabs, resize, scroll
+src/ui/drop_target.*     OLE drop target (move in)
+src/ui/drag_source.*     OLE drag source (move out)
+src/ui/settings_dialog.* font scale and startup dialog
+resources/               icon, manifest, version resource
+docs/                    manual, banner
+installer/               Inno Setup script
 ```
 
-## Limits
+## 🧹 Uninstall
 
-- Fixed card size; twelve visible items per tab, wheel scrolling for more.
-- No tab reordering or dragging items between tabs yet.
-- No installer, autostart, thumbnails, or per-group options yet.
-- No OneDrive support by design.
+**Settings → Apps → Installed apps → Desktop Secretary → Uninstall**.
 
-## License
+The uninstaller removes the program, shortcuts, and Run entry. It does **not**
+delete your grouped files; they remain in
+`%LOCALAPPDATA%\Desktop Secretary\Groups`. Move them back to the Desktop before
+deleting that folder.
 
-MIT. See `LICENSE`.
+## 📄 License
+
+MIT. See [LICENSE](LICENSE).

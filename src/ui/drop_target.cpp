@@ -30,12 +30,13 @@ bool DropTarget::HasFiles(IDataObject* data) {
 }
 
 STDMETHODIMP DropTarget::DragEnter(IDataObject* data, DWORD, POINTL, DWORD* effect) {
-    *effect = HasFiles(data) ? DROPEFFECT_LINK : DROPEFFECT_NONE;
+    *effect = (sink_ && sink_->CanMovePaths() && HasFiles(data)) ? DROPEFFECT_MOVE
+                                                                   : DROPEFFECT_NONE;
     return S_OK;
 }
 
 STDMETHODIMP DropTarget::DragOver(DWORD, POINTL, DWORD* effect) {
-    *effect = DROPEFFECT_LINK;
+    *effect = (sink_ && sink_->CanMovePaths()) ? DROPEFFECT_MOVE : DROPEFFECT_NONE;
     return S_OK;
 }
 
@@ -44,7 +45,8 @@ STDMETHODIMP DropTarget::DragLeave() {
 }
 
 STDMETHODIMP DropTarget::Drop(IDataObject* data, DWORD, POINTL, DWORD* effect) {
-    *effect = DROPEFFECT_LINK;
+    *effect = (sink_ && sink_->CanMovePaths()) ? DROPEFFECT_MOVE : DROPEFFECT_NONE;
+    if (!sink_ || !sink_->CanMovePaths()) return S_OK;
     FORMATETC format = {CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
     STGMEDIUM medium{};
     if (!data || FAILED(data->GetData(&format, &medium))) return S_OK;

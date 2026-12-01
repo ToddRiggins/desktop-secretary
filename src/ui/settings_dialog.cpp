@@ -1,0 +1,226 @@
+#include "ui/settings_dialog.h"
+
+#include <commctrl.h>
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+
+#include "app.h"
+
+namespace {
+
+constexpr wchar_t kSettingsClass[] = L"DesktopSecretarySettings";
+constexpr const wchar_t* kRunKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+constexpr const wchar_t* kRunValue = L"DesktopSecretary";
+
+constexpr float kFontScales[] = {0.9f, 1.0f, 1.15f, 1.3f};
+constexpr const wchar_t* kFontLabels[] = {L"Small", L"Normal", L"Large", L"Extra large"};
+
+constexpr int kFontCombo = 100;
+constexpr int kStartupCheck = 101;
+
+bool StartupEnabled() {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunKey, 0, KEY_READ, &key) != ERROR_SUCCESS) {
+        return false;
+    }
+    wchar_t value[1024] = {};
+    DWORD size = sizeof(value);
+    DWORD type = 0;
+    const LONG result = RegQueryValueExW(key, kRunValue, nullptr, &type,
+                                         reinterpret_cast<BYTE*>(value), &size);
+    RegCloseKey(key);
+    return result == ERROR_SUCCESS && type == REG_SZ;
+}
+
+void SetStartupEnabled(bool enabled) {
+    HKEY key = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, kRunKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr,
+                        &key, nullptr) != ERROR_SUCCESS) {
+        return;
+    }
+
+    if (enabled) {
+        wchar_t path[MAX_PATH] = {};
+        const DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
+        if (length > 0 && length < MAX_PATH) {
+            std::wstring command = L"\"" + std::wstring(path, length) + L"\"";
+            RegSetValueExW(key, kRunValue, 0, REG_SZ,
+                           reinterpret_cast<const BYTE*>(command.c_str()),
+                           static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t)));
+        }
+    } else {
+        RegDeleteValueW(key, kRunValue);
+    }
+    RegCloseKey(key);
+}
+
+struct SettingsState {
+    App* app = nullptr;
+    HWND combo = nullptr;
+    HWND startup = nullptr;
+    bool done = false;
+};
+
+LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+    SettingsState* state =
+        reinterpret_cast<SettingsState*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (message == WM_NCCREATE) {
+        const auto create = reinterpret_cast<CREATESTRUCTW*>(lparam);
+        state = static_cast<SettingsState*>(create->lpCreateParams);
+        SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(state));
+    }
+
+    switch (message) {
+    case WM_COMMAND:
+        if (!state) break;
+        if (LOWORD(wparam) == IDOK) {
+            const int selected = static_cast<int>(
+                SendMessageW(state->combo, CB_GETCURSEL, 0, 0));
+            if (selected >= 0 && selected < 4) {
+                state->app->SetUserScale(kFontScales[selected]);
+            }
+            const bool startup =
+                IsDlgButtonChecked(window, kStartupCheck) == BST_CHECKED;
+            SetStartupEnabled(startup);
+            state->done = true;
+            DestroyWindow(window);
+            return 0;
+        }
+        if (LOWORD(wparam) == IDCANCEL) {
+            state->done = true;
+            DestroyWindow(window);
+            return 0;
+        }
+        break;
+
+    case WM_CLOSE:
+        if (state) state->done = true;
+        DestroyWindow(window);
+        return 0;
+
+    default:
+        break;
+    }
+    return DefWindowProcW(window, message, wparam, lparam);
+}
+
+}  // namespace
+
+void ShowSettingsDialog(HWND owner, App& app) {
+    static ATOM atom = 0;
+    if (atom == 0) {
+        WNDCLASSEXW window_class{};
+        window_class.cbSize = sizeof(window_class);
+        window_class.lpfnWndProc = SettingsProc;
+        window_class.hInstance = GetModuleHandleW(nullptr);
+        window_class.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        window_class.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+        window_class.lpszClassName = kSettingsClass;
+        atom = RegisterClassExW(&window_class);
+        if (atom == 0) return;
+    }
+
+    SettingsState state;
+    state.app = &app;
+
+    const UINT dpi = GetDpiForWindow(owner);
+    const float scale = static_cast<float>(dpi) / 96.0f;
+    const auto px = [scale](int value) {
+        return static_cast<int>(std::lround(static_cast<double>(value) * scale));
+    };
+
+    const int client_width = px(360);
+    const int client_height = px(150);
+    const DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    RECT rect{0, 0, client_width, client_height};
+    AdjustWindowRectEx(&rect, style, FALSE, WS_EX_DLGMODALFRAME);
+    const int width = rect.right - rect.left;
+    const int height = rect.bottom - rect.top;
+
+    RECT owner_rect{};
+    GetWindowRect(owner, &owner_rect);
+    const int x = owner_rect.left + ((owner_rect.right - owner_rect.left) - width) / 2;
+    const int y = owner_rect.top + ((owner_rect.bottom - owner_rect.top) - height) / 2;
+
+    HWND dialog = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, kSettingsClass,
+                                  L"Desktop Secretary settings", style, x, y, width, height,
+                                  owner, nullptr, GetModuleHandleW(nullptr), &state);
+    if (!dialog) return;
+
+    const int margin = px(16);
+    HWND label = CreateWindowExW(0, L"STATIC", L"Font size", WS_CHILD | WS_VISIBLE, margin,
+                                 px(20), px(80), px(22), dialog, nullptr,
+                                 GetModuleHandleW(nullptr), nullptr);
+    state.combo = CreateWindowExW(0, L"COMBOBOX", nullptr,
+                                  WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST,
+                                  margin + px(90), px(16), px(190), px(200), dialog,
+                                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kFontCombo)),
+                                  GetModuleHandleW(nullptr), nullptr);
+    state.startup = CreateWindowExW(
+        0, L"BUTTON", L"Start Desktop Secretary with Windows",
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, margin, px(56),
+        client_width - margin * 2, px(24), dialog,
+        reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStartupCheck)),
+        GetModuleHandleW(nullptr), nullptr);
+    HWND hint = CreateWindowExW(
+        0, L"STATIC", L"Changes apply immediately.", WS_CHILD | WS_VISIBLE,
+        margin, px(86), client_width - margin * 2, px(20), dialog, nullptr,
+        GetModuleHandleW(nullptr), nullptr);
+    HWND ok = CreateWindowExW(0, L"BUTTON", L"OK",
+                              WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
+                              client_width - margin - px(84), px(112), px(84), px(28), dialog,
+                              reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDOK)),
+                              GetModuleHandleW(nullptr), nullptr);
+    HWND cancel = CreateWindowExW(0, L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+                                  client_width - margin * 2 - px(84) * 2, px(112), px(84),
+                                  px(28), dialog,
+                                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDCANCEL)),
+                                  GetModuleHandleW(nullptr), nullptr);
+    if (!label || !state.combo || !state.startup || !hint || !ok || !cancel) {
+        DestroyWindow(dialog);
+        return;
+    }
+
+    const HFONT font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+    SendMessageW(label, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    SendMessageW(state.combo, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    SendMessageW(state.startup, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    SendMessageW(hint, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    SendMessageW(ok, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    SendMessageW(cancel, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+
+    for (int i = 0; i < 4; ++i) {
+        SendMessageW(state.combo, CB_ADDSTRING, 0,
+                     reinterpret_cast<LPARAM>(kFontLabels[i]));
+    }
+    int current = 0;
+    float best = 100.0f;
+    for (int i = 0; i < 4; ++i) {
+        const float difference = std::fabs(app.user_scale() - kFontScales[i]);
+        if (difference < best) {
+            best = difference;
+            current = i;
+        }
+    }
+    SendMessageW(state.combo, CB_SETCURSEL, current, 0);
+    CheckDlgButton(dialog, kStartupCheck, StartupEnabled() ? BST_CHECKED : BST_UNCHECKED);
+
+    EnableWindow(owner, FALSE);
+    ShowWindow(dialog, SW_SHOW);
+    SetForegroundWindow(dialog);
+    SetFocus(state.combo);
+
+    MSG message{};
+    while (!state.done && GetMessageW(&message, nullptr, 0, 0) > 0) {
+        if (!IsDialogMessageW(dialog, &message)) {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+    if (message.message == WM_QUIT) PostQuitMessage(static_cast<int>(message.wParam));
+    if (IsWindow(dialog)) DestroyWindow(dialog);
+    EnableWindow(owner, TRUE);
+    SetForegroundWindow(owner);
+}
