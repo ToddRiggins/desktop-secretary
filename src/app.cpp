@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cwchar>
 
+#include "core/app_paths.h"
 #include "core/desktop.h"
 #include "core/version.h"
 #include "ui/group_window.h"
@@ -119,7 +120,7 @@ bool App::CreateHost() {
         return false;
     }
 
-    host_ = CreateWindowExW(0, kHostClass, L"Desktop Secretary", WS_POPUP, 0, 0, 0, 0,
+    host_ = CreateWindowExW(0, kHostClass, AppDisplayName(), WS_POPUP, 0, 0, 0, 0,
                             nullptr, nullptr, instance_, this);
     if (!host_) host_ = nullptr;
     return host_ != nullptr;
@@ -132,7 +133,7 @@ void App::AddTray() {
     tray_.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     tray_.uCallbackMessage = kTrayMessage;
     tray_.hIcon = LoadIconW(instance_, MAKEINTRESOURCEW(1));
-    wcscpy_s(tray_.szTip, L"Desktop Secretary");
+    wcscpy_s(tray_.szTip, AppDisplayName());
     tray_added_ = Shell_NotifyIconW(NIM_ADD, &tray_) != FALSE;
 }
 
@@ -279,12 +280,17 @@ void App::ShowDocumentation(HWND owner) const {
 }
 
 void App::ShowAbout(HWND owner) const {
-    std::wstring message = L"Desktop Secretary ";
+    std::wstring message = AppDisplayName();
+    message += L" ";
     message += kAppVersion;
     message +=
         L"\n\nA native C++ Windows desktop organizer with tabbed groups, Direct2D "
         L"rendering, and app-managed group folders.\n\n"
         L"MIT License. No telemetry, no cloud, no OneDrive.";
+    if (IsDevelopmentBuild()) {
+        message += L"\n\nDevelopment build: settings and groups are isolated from the "
+                   L"installed app.";
+    }
     MessageBoxW(owner, message.c_str(), L"About Desktop Secretary",
                 MB_OK | MB_ICONINFORMATION);
 }

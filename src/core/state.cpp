@@ -8,11 +8,11 @@
 #include <string>
 #include <vector>
 
+#include "core/app_paths.h"
 #include "core/strings.h"
 
 namespace {
 
-constexpr wchar_t kFolderName[] = L"Desktop Secretary";
 constexpr wchar_t kFileName[] = L"state.ini";
 
 std::wstring Environment(const wchar_t* name) {
@@ -26,9 +26,8 @@ std::wstring Environment(const wchar_t* name) {
 }
 
 std::wstring StateFolder() {
-    const std::wstring appdata = Environment(L"APPDATA");
-    if (appdata.empty()) return {};
-    std::wstring folder = appdata + L"\\" + kFolderName;
+    std::wstring folder = AppDataFolder();
+    if (folder.empty()) return {};
     CreateDirectoryW(folder.c_str(), nullptr);
     return folder;
 }

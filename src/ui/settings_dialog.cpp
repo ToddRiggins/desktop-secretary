@@ -7,12 +7,12 @@
 #include <string>
 
 #include "app.h"
+#include "core/app_paths.h"
 
 namespace {
 
 constexpr wchar_t kSettingsClass[] = L"DesktopSecretarySettings";
 constexpr const wchar_t* kRunKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-constexpr const wchar_t* kRunValue = L"DesktopSecretary";
 
 constexpr float kFontScales[] = {0.9f, 1.0f, 1.15f, 1.3f};
 constexpr const wchar_t* kFontLabels[] = {L"Small", L"Normal", L"Large", L"Extra large"};
@@ -28,7 +28,7 @@ bool StartupEnabled() {
     wchar_t value[1024] = {};
     DWORD size = sizeof(value);
     DWORD type = 0;
-    const LONG result = RegQueryValueExW(key, kRunValue, nullptr, &type,
+    const LONG result = RegQueryValueExW(key, StartupRunValue(), nullptr, &type,
                                          reinterpret_cast<BYTE*>(value), &size);
     RegCloseKey(key);
     return result == ERROR_SUCCESS && type == REG_SZ;
@@ -46,12 +46,12 @@ void SetStartupEnabled(bool enabled) {
         const DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
         if (length > 0 && length < MAX_PATH) {
             std::wstring command = L"\"" + std::wstring(path, length) + L"\"";
-            RegSetValueExW(key, kRunValue, 0, REG_SZ,
+            RegSetValueExW(key, StartupRunValue(), 0, REG_SZ,
                            reinterpret_cast<const BYTE*>(command.c_str()),
                            static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t)));
         }
     } else {
-        RegDeleteValueW(key, kRunValue);
+        RegDeleteValueW(key, StartupRunValue());
     }
     RegCloseKey(key);
 }
@@ -144,8 +144,10 @@ void ShowSettingsDialog(HWND owner, App& app) {
     const int x = owner_rect.left + ((owner_rect.right - owner_rect.left) - width) / 2;
     const int y = owner_rect.top + ((owner_rect.bottom - owner_rect.top) - height) / 2;
 
+    std::wstring dialog_title = AppDisplayName();
+    dialog_title += L" settings";
     HWND dialog = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, kSettingsClass,
-                                  L"Desktop Secretary settings", style, x, y, width, height,
+                                  dialog_title.c_str(), style, x, y, width, height,
                                   owner, nullptr, GetModuleHandleW(nullptr), &state);
     if (!dialog) return;
 

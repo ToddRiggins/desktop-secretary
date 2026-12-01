@@ -13,6 +13,7 @@
 #include <thread>
 #include <vector>
 
+#include "core/app_paths.h"
 #include "core/version.h"
 
 namespace {
@@ -518,6 +519,13 @@ std::wstring TempInstallerPath(const std::wstring& version) {
 }  // namespace
 
 void CheckForUpdates(HWND owner) {
+    if (IsDevelopmentBuild()) {
+        MessageBoxW(owner,
+                    L"Update checks are disabled for development builds so they cannot "
+                    L"replace the installed app.",
+                    kUpdateTitle, MB_OK | MB_ICONINFORMATION);
+        return;
+    }
     HCURSOR previous = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
     const UpdateCheck check = QueryLatestRelease();
     SetCursor(previous ? previous : LoadCursorW(nullptr, IDC_ARROW));
@@ -575,6 +583,7 @@ void ShowUpdatePrompt(HWND owner, const UpdateInfo& update) {
 }
 
 void StartAutomaticUpdateCheck(HWND notify_window) {
+    if (IsDevelopmentBuild()) return;
     std::thread([notify_window]() {
         std::this_thread::sleep_for(std::chrono::seconds(2));
         const UpdateCheck check = QueryLatestRelease();

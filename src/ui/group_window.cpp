@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "app.h"
+#include "core/app_paths.h"
 #include "core/desktop.h"
 #include "core/strings.h"
 #include "ui/drag_source.h"
@@ -176,12 +177,8 @@ IconBitmap IconToPixels(HICON icon) {
 
 
 std::wstring CreateTabFolder() {
-    wchar_t local[MAX_PATH] = {};
-    const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
-    if (length == 0 || length >= MAX_PATH) return {};
-
-    std::wstring root(local, length);
-    root += L"\\Desktop Secretary";
+    std::wstring root = LocalAppDataFolder();
+    if (root.empty()) return {};
     CreateDirectoryW(root.c_str(), nullptr);
     root += L"\\Groups";
     CreateDirectoryW(root.c_str(), nullptr);

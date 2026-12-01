@@ -78,6 +78,10 @@ The installer places the app in `%LOCALAPPDATA%\Programs\Desktop Secretary`,
 adds Start-menu and optional desktop shortcuts, and registers an uninstaller in
 **Settings → Apps**.
 
+Windows SmartScreen may show **Windows protected your PC** for this unsigned
+build. Choose **More info → Run anyway**, or run `Unblock-File` on the downloaded
+installer. See [Code signing and SmartScreen](#-code-signing-and-smartscreen).
+
 ## 🚀 Quick start
 
 1. Click **+** in the tab strip to create a tab and give it a name.
@@ -122,6 +126,46 @@ version and license details.
 | `%APPDATA%\Desktop Secretary\state.ini` | Group positions, sizes, tabs, active tab, font scale |
 | `%LOCALAPPDATA%\Desktop Secretary\Groups\<guid>` | Files moved into tabs |
 | `%LOCALAPPDATA%\Programs\Desktop Secretary` | Installed app and manual |
+
+## 🧪 Development builds
+
+A build running outside the installed folder — for example
+`build\Release\DesktopSecretary.exe` — is detected as a **development build**.
+It uses isolated data and never touches the installed app:
+
+| Path | Contents |
+|---|---|
+| `%APPDATA%\Desktop Secretary Dev\state.ini` | Development group layout |
+| `%LOCALAPPDATA%\Desktop Secretary Dev\Groups\<guid>` | Development tab folders |
+
+The window/tray name is **Desktop Secretary Dev**, the Run entry is
+`DesktopSecretaryDev`, and update checks are disabled so a dev run cannot
+replace the installed app.
+
+## 🔐 Code signing and SmartScreen
+
+The setup executable is currently **unsigned**, so Windows SmartScreen can show
+the blue **Windows protected your PC** dialog. That is a reputation warning, not
+a malware detection.
+
+- To run a download: **More info → Run anyway**, or run
+  `Unblock-File -Path .\DesktopSecretary-Setup-0.3.1.exe`.
+- To remove the warning for distribution, sign with a code-signing certificate:
+  - **EV certificate** — SmartScreen trust is immediate.
+  - **OV certificate** — the publisher starts unknown and reputation builds over
+    downloads.
+- A self-signed certificate only helps on machines where its root is manually
+  trusted; it provides no public reputation and is not a distribution fix.
+
+With a certificate installed in the certificate store:
+
+```powershell
+tools\sign-release.ps1 -Thumbprint <certificate-thumbprint>
+```
+
+The script signs the app executable, rebuilds the Inno Setup installer, signs
+the setup executable, and verifies both signatures. Add `-Machine` if the
+certificate is in `LocalMachine\My`.
 
 ## 🛠️ Build from source
 

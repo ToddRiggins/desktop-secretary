@@ -17,6 +17,12 @@
   when paths disappear.
 - Never copy files implicitly and never delete a file when an item is removed
   from a tab; removal only forgets the reference.
+- Development builds use `%APPDATA%\Desktop Secretary Dev` and
+  `%LOCALAPPDATA%\Desktop Secretary Dev`; never write the installed app's data
+  from a dev run.
+- Do not disable SmartScreen or install self-signed roots to silence warnings.
+  Signing requires a real OV/EV code-signing certificate; use
+  `tools\sign-release.ps1` when one is available.
 - Read the Desktop path literally as `%USERPROFILE%\Desktop`.
 - No OneDrive / Known Folder redirection support. Do not add it.
 - No telemetry, network calls, or background services unless the task
