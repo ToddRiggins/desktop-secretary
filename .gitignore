@@ -1,0 +1,21 @@
+# Build output
+build/
+out/
+*.obj
+*.pdb
+*.ilk
+*.exe
+*.lib
+*.exp
+
+# Godot importer leftovers (retired app)
+*.import
+
+# Local prototype settings
+prototype/gadget/settings.ini
+
+# Editor / OS noise
+.vs/
+.vscode/
+Thumbs.db
+desktop.ini
