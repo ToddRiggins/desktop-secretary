@@ -1641,7 +1641,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         } else {
             dragging_ = true;
             SetCapture(hwnd_);
-            drag_cursor_ = POINT{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+            GetCursorPos(&drag_cursor_);
             GetWindowRect(hwnd_, &drag_window_);
         }
         return 0;
@@ -1698,8 +1698,10 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             return 0;
         }
         if (dragging_) {
-            const int dx = GET_X_LPARAM(lparam) - drag_cursor_.x;
-            const int dy = GET_Y_LPARAM(lparam) - drag_cursor_.y;
+            POINT cursor{};
+            GetCursorPos(&cursor);
+            const int dx = cursor.x - drag_cursor_.x;
+            const int dy = cursor.y - drag_cursor_.y;
             SetWindowPos(hwnd_, nullptr, drag_window_.left + dx, drag_window_.top + dy, 0, 0,
                          SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             return 0;
