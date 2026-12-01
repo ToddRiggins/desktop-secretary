@@ -1101,15 +1101,31 @@ void GroupWindow::CopyItemPath(int index) const {
     const std::vector<Item>& items = Items();
     if (index < 0 || index >= static_cast<int>(items.size())) return;
     const std::wstring& path = items[index].path;
+
     if (!OpenClipboard(hwnd_)) return;
-    EmptyClipboard();
+    if (!EmptyClipboard()) {
+        CloseClipboard();
+        return;
+    }
+
     const size_t bytes = (path.size() + 1) * sizeof(wchar_t);
     HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
-    if (memory) {
-        void* destination = GlobalLock(memory);
-        memcpy(destination, path.c_str(), bytes);
-        GlobalUnlock(memory);
-        SetClipboardData(CF_UNICODETEXT, memory);
+    if (!memory) {
+        CloseClipboard();
+        return;
+    }
+
+    void* destination = GlobalLock(memory);
+    if (!destination) {
+        GlobalFree(memory);
+        CloseClipboard();
+        return;
+    }
+
+    memcpy(destination, path.c_str(), bytes);
+    GlobalUnlock(memory);
+    if (!SetClipboardData(CF_UNICODETEXT, memory)) {
+        GlobalFree(memory);
     }
     CloseClipboard();
 }

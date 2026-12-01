@@ -31,7 +31,7 @@ Status key: `[ ]` open, `[x]` done, `[~]` in progress.
 ## Low priority
 
 - [x] Empty tab name + OK should show validation or close; currently a dead button.
-- [ ] Check `GlobalLock` and `SetClipboardData` in `CopyItemPath`.
+- [x] Check `GlobalLock` and `SetClipboardData` in `CopyItemPath`.
 - [x] Honor the `WM_DPICHANGED` suggested rectangle and re-anchor drag/resize state.
 - [x] Reset/recompute the hover index after wheel scrolling.
 - [ ] Use disjoint group-menu ID ranges or a per-menu map; current ranges collide at 200+ open groups.
