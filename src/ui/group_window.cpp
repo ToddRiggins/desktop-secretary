@@ -498,7 +498,13 @@ LRESULT CALLBACK RenameProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
             GetWindowTextW(state->edit, buffer, 128);
             std::wstring value = buffer;
             const size_t first = value.find_first_not_of(L" \t\r\n");
-            if (first == std::wstring::npos) return 0;
+            if (first == std::wstring::npos) {
+                MessageBoxW(window, L"Tab names cannot be empty. Enter a name or choose Cancel.",
+                            L"Desktop Secretary", MB_OK | MB_ICONINFORMATION);
+                SetFocus(state->edit);
+                SendMessageW(state->edit, EM_SETSEL, 0, -1);
+                return 0;
+            }
             const size_t last = value.find_last_not_of(L" \t\r\n");
             state->value = value.substr(first, last - first + 1);
             state->accepted = true;

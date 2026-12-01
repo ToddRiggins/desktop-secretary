@@ -30,7 +30,7 @@ Status key: `[ ]` open, `[x]` done, `[~]` in progress.
 
 ## Low priority
 
-- [ ] Empty tab name + OK should show validation or close; currently a dead button.
+- [x] Empty tab name + OK should show validation or close; currently a dead button.
 - [ ] Check `GlobalLock` and `SetClipboardData` in `CopyItemPath`.
 - [x] Honor the `WM_DPICHANGED` suggested rectangle and re-anchor drag/resize state.
 - [x] Reset/recompute the hover index after wheel scrolling.
