@@ -772,8 +772,8 @@ void GroupWindow::OnPathsDropped(const std::vector<std::wstring>& paths) {
         app_.NotifyFilesMoved();
     } else {
         app_.Save();
-        Render();
     }
+    Render();
 }
 
 void GroupWindow::PruneMissingItems() {
