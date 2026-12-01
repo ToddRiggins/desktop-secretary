@@ -32,8 +32,8 @@ constexpr int kCardW = 520;
 constexpr int kCardH = 420;
 constexpr int kRadius = 24;
 constexpr int kHeaderH = 42;
-constexpr int kTabHeight = 26;
-constexpr int kTabGap = 6;
+constexpr int kTabHeight = 30;
+constexpr int kTabGap = 4;
 constexpr int kPlusSize = 26;
 constexpr int kStatusH = 32;
 constexpr int kCols = 4;
@@ -234,7 +234,7 @@ struct Renderer {
             }
         }
         if (!tab_format) {
-            tab_format = make_format(11.5f, DWRITE_FONT_WEIGHT_NORMAL);
+            tab_format = make_format(13.5f, DWRITE_FONT_WEIGHT_NORMAL);
             if (tab_format) {
                 tab_format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
                 tab_format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -926,33 +926,25 @@ void GroupWindow::Render() {
 
     const float tab_top = card.top + (kHeaderH - kTabHeight) / 2.0f;
     const float plus_x = card.right - 14.0f - kPlusSize;
-    add_tab_hit_ = RECT{static_cast<LONG>(plus_x), static_cast<LONG>(tab_top),
+    const float plus_y = tab_top + (kTabHeight - kPlusSize) / 2.0f;
+    add_tab_hit_ = RECT{static_cast<LONG>(plus_x), static_cast<LONG>(plus_y),
                         static_cast<LONG>(plus_x + kPlusSize),
-                        static_cast<LONG>(tab_top + kPlusSize)};
+                        static_cast<LONG>(plus_y + kPlusSize)};
     tab_hits_.assign(tabs_.size(), RECT{});
 
     const float tabs_left = card.left + 14.0f;
     const float tabs_right = plus_x - 8.0f;
     const float tabs_available = std::max(0.0f, tabs_right - tabs_left);
-    std::vector<float> tab_widths(tabs_.size(), 0.0f);
-    float tabs_total = 0.0f;
-    for (size_t i = 0; i < tabs_.size(); ++i) {
-        const float tab_width = std::clamp(
-            24.0f + static_cast<float>(tabs_[i].title.size()) * 6.2f, 52.0f, 140.0f);
-        tab_widths[i] = tab_width;
-        tabs_total += tab_width + (i + 1 < tabs_.size() ? kTabGap : 0.0f);
-    }
-    if (tabs_total > tabs_available && tabs_total > 0.0f) {
-        const float factor = tabs_available / tabs_total;
-        for (float& tab_width : tab_widths) {
-            tab_width = std::max(36.0f, tab_width * factor);
-        }
-    }
+    const size_t tab_count = tabs_.size();
+    const float tab_w =
+        tab_count == 0
+            ? 0.0f
+            : std::max(24.0f, (tabs_available - kTabGap * (tab_count - 1)) /
+                                   static_cast<float>(tab_count));
 
     float tab_x = tabs_left;
     for (size_t i = 0; i < tabs_.size(); ++i) {
-        const float tab_w = tab_widths[i];
-        if (tab_x + tab_w > tabs_right) break;
+        if (tab_x + tab_w > tabs_right + 0.5f) break;
 
         tab_hits_[i] = RECT{static_cast<LONG>(tab_x), static_cast<LONG>(tab_top),
                             static_cast<LONG>(tab_x + tab_w),
@@ -960,15 +952,15 @@ void GroupWindow::Render() {
         const bool active = static_cast<int>(i) == active_tab_;
         const bool hovered = static_cast<int>(i) == hovered_tab_;
 
-        auto tab_fill = solid(Color(255, 255, 255, active ? 36 : (hovered ? 22 : 10)));
+        auto tab_fill = solid(Color(255, 255, 255, active ? 34 : (hovered ? 18 : 6)));
         if (tab_fill) {
             target->FillRoundedRectangle(
-                rounded(D2D1::RectF(tab_x, tab_top, tab_x + tab_w, tab_top + kTabHeight), 8),
+                rounded(D2D1::RectF(tab_x, tab_top, tab_x + tab_w, tab_top + kTabHeight), 4),
                 tab_fill.Get());
         }
         if (active && accent) {
-            target->DrawLine(D2D1::Point2F(tab_x + 8, tab_top + kTabHeight - 2),
-                             D2D1::Point2F(tab_x + tab_w - 8, tab_top + kTabHeight - 2),
+            target->DrawLine(D2D1::Point2F(tab_x + 6, tab_top + kTabHeight - 2),
+                             D2D1::Point2F(tab_x + tab_w - 6, tab_top + kTabHeight - 2),
                              accent.Get(), 2.0f);
         }
         if (renderer_->tab_format) {
@@ -977,7 +969,7 @@ void GroupWindow::Render() {
                 target->DrawText(
                     tabs_[i].title.c_str(), static_cast<UINT32>(tabs_[i].title.size()),
                     renderer_->tab_format.Get(),
-                    D2D1::RectF(tab_x + 7, tab_top, tab_x + tab_w - 7, tab_top + kTabHeight),
+                    D2D1::RectF(tab_x + 4, tab_top, tab_x + tab_w - 4, tab_top + kTabHeight),
                     tab_text);
             }
         }
@@ -987,13 +979,13 @@ void GroupWindow::Render() {
     auto plus_fill = solid(Color(255, 255, 255, hovered_add_ ? 30 : 12));
     if (plus_fill) {
         target->FillRoundedRectangle(
-            rounded(D2D1::RectF(plus_x, tab_top, plus_x + kPlusSize, tab_top + kPlusSize), 8),
+            rounded(D2D1::RectF(plus_x, plus_y, plus_x + kPlusSize, plus_y + kPlusSize), 4),
             plus_fill.Get());
     }
     auto plus_ink = solid(hovered_add_ ? Color(243, 243, 243) : Color(166, 166, 166));
     if (plus_ink) {
         const float center_x = plus_x + kPlusSize / 2.0f;
-        const float center_y = tab_top + kPlusSize / 2.0f;
+        const float center_y = plus_y + kPlusSize / 2.0f;
         target->DrawLine(D2D1::Point2F(center_x - 5, center_y),
                          D2D1::Point2F(center_x + 5, center_y), plus_ink.Get(), 1.5f);
         target->DrawLine(D2D1::Point2F(center_x, center_y - 5),
@@ -1569,21 +1561,20 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
     }
 
     case WM_RBUTTONUP: {
-        POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
-        POINT client = point;
-        ScreenToClient(hwnd_, &client);
+        POINT screen{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+        POINT client = screen;
+        ClientToScreen(hwnd_, &screen);
         const float scale = TotalScale();
         const int x =
             static_cast<int>(std::lround(static_cast<double>(client.x) / scale));
         const int y =
             static_cast<int>(std::lround(static_cast<double>(client.y) / scale));
         const int tab = HitTab(x, y);
-        ClientToScreen(hwnd_, &client);
         if (tab >= 0) {
-            ShowTabMenu(point, tab);
+            ShowTabMenu(screen, tab);
             return 0;
         }
-        ShowMenu(point);
+        ShowMenu(screen);
         return 0;
     }
 
