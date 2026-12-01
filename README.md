@@ -90,6 +90,7 @@ installer. See [Code signing and SmartScreen](#-code-signing-and-smartscreen).
 3. Double-click an item to open it.
 4. Drag an item out to the Desktop or an Explorer window to move it back.
 5. Drag an empty part of the card to move it; drag an edge to resize it.
+   Groups snap to other groups and screen edges; hold **Shift** to place freely.
 
 ## 🧭 How items move
 
@@ -116,6 +117,8 @@ Desktop                              %LOCALAPPDATA%\Desktop Secretary\Groups
 Right-click a group or the tray icon → **Settings…**
 
 - **Font size:** Small / Normal / Large / Extra large.
+- **Snap groups to edges:** align groups to other groups and screen edges while moving;
+  hold **Shift** to bypass snapping.
 - **Start Desktop Secretary with Windows:** per-user Run entry.
 
 **Documentation** opens the built-in manual; **About Desktop Secretary** shows
@@ -125,7 +128,7 @@ version and license details.
 
 | Path | Contents |
 |---|---|
-| `%APPDATA%\Desktop Secretary\state.ini` | Group positions, sizes, tabs, active tab, font scale |
+| `%APPDATA%\Desktop Secretary\state.ini` | Group positions, sizes, tabs, active tab, font scale, snap setting |
 | `%LOCALAPPDATA%\Desktop Secretary\Groups\<guid>` | Files moved into tabs |
 | `%LOCALAPPDATA%\Programs\Desktop Secretary` | Installed app and manual |
 

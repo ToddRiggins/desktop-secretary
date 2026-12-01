@@ -575,6 +575,17 @@ void GroupWindow::Show(bool activate) {
     if (activate) SetForegroundWindow(hwnd_);
 }
 
+RECT GroupWindow::CardRect() const {
+    RECT rect{};
+    if (!hwnd_ || !GetWindowRect(hwnd_, &rect)) return rect;
+    const int shadow = S(kShadow);
+    rect.left += shadow;
+    rect.top += shadow;
+    rect.right -= shadow;
+    rect.bottom -= shadow;
+    return rect;
+}
+
 void GroupWindow::Destroy() {
     if (hwnd_ && IsWindow(hwnd_)) DestroyWindow(hwnd_);
 }
@@ -1700,9 +1711,14 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (dragging_) {
             POINT cursor{};
             GetCursorPos(&cursor);
-            const int dx = cursor.x - drag_cursor_.x;
-            const int dy = cursor.y - drag_cursor_.y;
-            SetWindowPos(hwnd_, nullptr, drag_window_.left + dx, drag_window_.top + dy, 0, 0,
+            int left = drag_window_.left + cursor.x - drag_cursor_.x;
+            int top = drag_window_.top + cursor.y - drag_cursor_.y;
+            if ((GetAsyncKeyState(VK_SHIFT) & 0x8000) == 0) {
+                const POINT snapped = app_.SnapGroupPosition(*this, left, top);
+                left = snapped.x;
+                top = snapped.y;
+            }
+            SetWindowPos(hwnd_, nullptr, left, top, 0, 0,
                          SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             return 0;
         }

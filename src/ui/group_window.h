@@ -30,6 +30,7 @@ public:
     void Destroy();
     HWND hwnd() const { return hwnd_; }
     bool needs_save() const { return needs_save_; }
+    RECT CardRect() const;
 
     void Capture(GroupState& state) const;
     void ApplyUserScale(float scale);

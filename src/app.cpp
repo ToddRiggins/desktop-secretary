@@ -45,6 +45,7 @@ App::~App() {
 bool App::Init() {
     AppState state = LoadState();
     user_scale_ = std::clamp(state.scale, 0.8f, 1.5f);
+    snap_enabled_ = state.snap;
 
     if (!CreateHost()) return false;
     AddTray();
@@ -238,6 +239,84 @@ void App::SetUserScale(float scale) {
     Save();
 }
 
+void App::SetSnapEnabled(bool enabled) {
+    if (snap_enabled_ == enabled) return;
+    snap_enabled_ = enabled;
+    Save();
+}
+
+POINT App::SnapGroupPosition(GroupWindow& moving, int left, int top) const {
+    POINT result{left, top};
+    if (!snap_enabled_ || !moving.hwnd()) return result;
+
+    RECT window{};
+    if (!GetWindowRect(moving.hwnd(), &window)) return result;
+    const RECT card = moving.CardRect();
+    if (card.right <= card.left || card.bottom <= card.top) return result;
+
+    const int shadow = card.left - window.left;
+    const int card_width = card.right - card.left;
+    const int card_height = card.bottom - card.top;
+    const int card_left = left + shadow;
+    const int card_top = top + shadow;
+    const int threshold = std::max(1, (shadow * 12 + 14) / 28);
+
+    const RECT proposed{left, top, left + (window.right - window.left),
+                        top + (window.bottom - window.top)};
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
+    const bool have_work =
+        GetMonitorInfoW(MonitorFromRect(&proposed, MONITOR_DEFAULTTONEAREST), &monitor) != FALSE;
+
+    int best_x = threshold + 1;
+    int best_y = threshold + 1;
+    int snapped_left = card_left;
+    int snapped_top = card_top;
+    const auto abs_value = [](int value) { return value < 0 ? -value : value; };
+    const auto consider_x = [&](int candidate) {
+        const int delta = candidate - card_left;
+        if (abs_value(delta) <= threshold && abs_value(delta) < abs_value(best_x)) {
+            best_x = delta;
+            snapped_left = candidate;
+        }
+    };
+    const auto consider_y = [&](int candidate) {
+        const int delta = candidate - card_top;
+        if (abs_value(delta) <= threshold && abs_value(delta) < abs_value(best_y)) {
+            best_y = delta;
+            snapped_top = candidate;
+        }
+    };
+
+    if (have_work) {
+        consider_x(monitor.rcWork.left);
+        consider_x(monitor.rcWork.right - card_width);
+        consider_y(monitor.rcWork.top);
+        consider_y(monitor.rcWork.bottom - card_height);
+    }
+
+    for (const std::unique_ptr<GroupWindow>& group : groups_) {
+        if (group.get() == &moving || !group->hwnd() || !IsWindowVisible(group->hwnd())) {
+            continue;
+        }
+        const RECT other = group->CardRect();
+        if (other.right <= other.left || other.bottom <= other.top) continue;
+
+        consider_x(other.left);
+        consider_x(other.right - card_width);
+        consider_x(other.right);
+        consider_x(other.left - card_width);
+        consider_y(other.top);
+        consider_y(other.bottom - card_height);
+        consider_y(other.bottom);
+        consider_y(other.top - card_height);
+    }
+
+    if (best_x <= threshold) result.x = snapped_left - shadow;
+    if (best_y <= threshold) result.y = snapped_top - shadow;
+    return result;
+}
+
 void App::NotifyFilesMoved() {
     for (std::unique_ptr<GroupWindow>& group : groups_) {
         group->PruneMissingItems();
@@ -306,6 +385,7 @@ void App::CheckForUpdates(HWND owner) {
 void App::Save() {
     AppState state;
     state.scale = user_scale_;
+    state.snap = snap_enabled_;
     state.groups.reserve(groups_.size());
     for (const std::unique_ptr<GroupWindow>& group : groups_) {
         if (!group->hwnd() || !IsWindow(group->hwnd())) continue;

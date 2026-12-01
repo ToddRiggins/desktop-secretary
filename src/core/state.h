@@ -21,6 +21,7 @@ struct GroupState {
 
 struct AppState {
     float scale = 1.15f;
+    bool snap = true;
     std::vector<GroupState> groups;
 };
 

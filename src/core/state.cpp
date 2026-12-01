@@ -104,6 +104,11 @@ AppState LoadState() {
             continue;
         }
 
+        if (line.rfind(L"snap=", 0) == 0) {
+            state.snap = _wtoi(line.c_str() + 5) != 0;
+            continue;
+        }
+
         if (line.rfind(L"group\t", 0) == 0) {
             const std::vector<std::wstring> fields = Split(line, L'\t');
             if (fields.size() < 4) continue;
@@ -174,6 +179,7 @@ void SaveState(const AppState& state) {
     wchar_t line[64];
     swprintf_s(line, L"scale=%.2f\r\n", std::clamp(state.scale, 0.8f, 1.5f));
     text += line;
+    text += state.snap ? L"snap=1\r\n" : L"snap=0\r\n";
 
     for (const GroupState& group : state.groups) {
         text += L"group\t";

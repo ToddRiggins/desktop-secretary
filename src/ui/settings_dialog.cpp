@@ -19,6 +19,7 @@ constexpr const wchar_t* kFontLabels[] = {L"Small", L"Normal", L"Large", L"Extra
 
 constexpr int kFontCombo = 100;
 constexpr int kStartupCheck = 101;
+constexpr int kSnapCheck = 102;
 
 bool StartupEnabled() {
     HKEY key = nullptr;
@@ -60,6 +61,7 @@ struct SettingsState {
     App* app = nullptr;
     HWND combo = nullptr;
     HWND startup = nullptr;
+    HWND snap = nullptr;
     bool done = false;
 };
 
@@ -84,6 +86,8 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wparam, LPARAM l
             const bool startup =
                 IsDlgButtonChecked(window, kStartupCheck) == BST_CHECKED;
             SetStartupEnabled(startup);
+            state->app->SetSnapEnabled(
+                IsDlgButtonChecked(window, kSnapCheck) == BST_CHECKED);
             state->done = true;
             DestroyWindow(window);
             return 0;
@@ -132,7 +136,7 @@ void ShowSettingsDialog(HWND owner, App& app) {
     };
 
     const int client_width = px(360);
-    const int client_height = px(150);
+    const int client_height = px(180);
     const DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU;
     RECT rect{0, 0, client_width, client_height};
     AdjustWindowRectEx(&rect, style, FALSE, WS_EX_DLGMODALFRAME);
@@ -166,21 +170,27 @@ void ShowSettingsDialog(HWND owner, App& app) {
         client_width - margin * 2, px(24), dialog,
         reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStartupCheck)),
         GetModuleHandleW(nullptr), nullptr);
+    state.snap = CreateWindowExW(
+        0, L"BUTTON", L"Snap groups to edges (Shift bypasses)",
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, margin, px(86),
+        client_width - margin * 2, px(24), dialog,
+        reinterpret_cast<HMENU>(static_cast<INT_PTR>(kSnapCheck)),
+        GetModuleHandleW(nullptr), nullptr);
     HWND hint = CreateWindowExW(
         0, L"STATIC", L"Changes apply immediately.", WS_CHILD | WS_VISIBLE,
-        margin, px(86), client_width - margin * 2, px(20), dialog, nullptr,
+        margin, px(116), client_width - margin * 2, px(20), dialog, nullptr,
         GetModuleHandleW(nullptr), nullptr);
     HWND ok = CreateWindowExW(0, L"BUTTON", L"OK",
                               WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
-                              client_width - margin - px(84), px(112), px(84), px(28), dialog,
+                              client_width - margin - px(84), px(142), px(84), px(28), dialog,
                               reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDOK)),
                               GetModuleHandleW(nullptr), nullptr);
     HWND cancel = CreateWindowExW(0, L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                                  client_width - margin * 2 - px(84) * 2, px(112), px(84),
+                                  client_width - margin * 2 - px(84) * 2, px(142), px(84),
                                   px(28), dialog,
                                   reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDCANCEL)),
                                   GetModuleHandleW(nullptr), nullptr);
-    if (!label || !state.combo || !state.startup || !hint || !ok || !cancel) {
+    if (!label || !state.combo || !state.startup || !state.snap || !hint || !ok || !cancel) {
         DestroyWindow(dialog);
         return;
     }
@@ -189,6 +199,7 @@ void ShowSettingsDialog(HWND owner, App& app) {
     SendMessageW(label, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     SendMessageW(state.combo, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     SendMessageW(state.startup, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    SendMessageW(state.snap, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     SendMessageW(hint, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     SendMessageW(ok, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     SendMessageW(cancel, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
@@ -208,6 +219,7 @@ void ShowSettingsDialog(HWND owner, App& app) {
     }
     SendMessageW(state.combo, CB_SETCURSEL, current, 0);
     CheckDlgButton(dialog, kStartupCheck, StartupEnabled() ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(dialog, kSnapCheck, app.snap_enabled() ? BST_CHECKED : BST_UNCHECKED);
 
     EnableWindow(owner, FALSE);
     ShowWindow(dialog, SW_SHOW);
