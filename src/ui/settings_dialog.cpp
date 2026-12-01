@@ -59,11 +59,46 @@ void SetStartupEnabled(bool enabled) {
 
 struct SettingsState {
     App* app = nullptr;
+    UINT dpi = 96;
+    HWND label = nullptr;
     HWND combo = nullptr;
     HWND startup = nullptr;
     HWND snap = nullptr;
+    HWND hint = nullptr;
+    HWND ok = nullptr;
+    HWND cancel = nullptr;
     bool done = false;
 };
+
+void LayoutSettings(HWND window, SettingsState* state) {
+    if (!window || !state || !state->label || !state->combo || !state->startup ||
+        !state->snap || !state->hint || !state->ok || !state->cancel) {
+        return;
+    }
+
+    const float scale = static_cast<float>(state->dpi) / 96.0f;
+    const auto px = [scale](int value) {
+        return static_cast<int>(std::lround(static_cast<double>(value) * scale));
+    };
+    RECT client{};
+    GetClientRect(window, &client);
+    const int client_width = client.right > 0 ? client.right : px(360);
+    const int margin = px(16);
+    const UINT flags = SWP_NOZORDER | SWP_NOACTIVATE;
+
+    SetWindowPos(state->label, nullptr, margin, px(20), px(80), px(22), flags);
+    SetWindowPos(state->combo, nullptr, margin + px(90), px(16), px(190), px(200), flags);
+    SetWindowPos(state->startup, nullptr, margin, px(56), client_width - margin * 2,
+                 px(24), flags);
+    SetWindowPos(state->snap, nullptr, margin, px(86), client_width - margin * 2, px(24),
+                 flags);
+    SetWindowPos(state->hint, nullptr, margin, px(116), client_width - margin * 2, px(20),
+                 flags);
+    SetWindowPos(state->ok, nullptr, client_width - margin - px(84), px(142), px(84),
+                 px(28), flags);
+    SetWindowPos(state->cancel, nullptr, client_width - margin * 2 - px(84) * 2, px(142),
+                 px(84), px(28), flags);
+}
 
 LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     SettingsState* state =
@@ -75,6 +110,20 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wparam, LPARAM l
     }
 
     switch (message) {
+    case WM_DPICHANGED:
+        if (state) {
+            state->dpi = HIWORD(wparam);
+            const auto* suggested = reinterpret_cast<const RECT*>(lparam);
+            if (suggested) {
+                SetWindowPos(window, nullptr, suggested->left, suggested->top,
+                             suggested->right - suggested->left,
+                             suggested->bottom - suggested->top,
+                             SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            LayoutSettings(window, state);
+        }
+        return 0;
+
     case WM_COMMAND:
         if (!state) break;
         if (LOWORD(wparam) == IDOK) {
@@ -129,7 +178,9 @@ void ShowSettingsDialog(HWND owner, App& app) {
     SettingsState state;
     state.app = &app;
 
-    const UINT dpi = GetDpiForWindow(owner);
+    UINT dpi = GetDpiForWindow(owner);
+    if (dpi == 0) dpi = GetDpiForSystem();
+    state.dpi = dpi;
     const float scale = static_cast<float>(dpi) / 96.0f;
     const auto px = [scale](int value) {
         return static_cast<int>(std::lround(static_cast<double>(value) * scale));
@@ -139,7 +190,7 @@ void ShowSettingsDialog(HWND owner, App& app) {
     const int client_height = px(180);
     const DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU;
     RECT rect{0, 0, client_width, client_height};
-    AdjustWindowRectEx(&rect, style, FALSE, WS_EX_DLGMODALFRAME);
+    AdjustWindowRectExForDpi(&rect, style, FALSE, WS_EX_DLGMODALFRAME, dpi);
     const int width = rect.right - rect.left;
     const int height = rect.bottom - rect.top;
 
@@ -156,9 +207,9 @@ void ShowSettingsDialog(HWND owner, App& app) {
     if (!dialog) return;
 
     const int margin = px(16);
-    HWND label = CreateWindowExW(0, L"STATIC", L"Font size", WS_CHILD | WS_VISIBLE, margin,
-                                 px(20), px(80), px(22), dialog, nullptr,
-                                 GetModuleHandleW(nullptr), nullptr);
+    state.label = CreateWindowExW(0, L"STATIC", L"Font size", WS_CHILD | WS_VISIBLE, margin,
+                                  px(20), px(80), px(22), dialog, nullptr,
+                                  GetModuleHandleW(nullptr), nullptr);
     state.combo = CreateWindowExW(0, L"COMBOBOX", nullptr,
                                   WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST,
                                   margin + px(90), px(16), px(190), px(200), dialog,
@@ -176,33 +227,35 @@ void ShowSettingsDialog(HWND owner, App& app) {
         client_width - margin * 2, px(24), dialog,
         reinterpret_cast<HMENU>(static_cast<INT_PTR>(kSnapCheck)),
         GetModuleHandleW(nullptr), nullptr);
-    HWND hint = CreateWindowExW(
+    state.hint = CreateWindowExW(
         0, L"STATIC", L"Changes apply immediately.", WS_CHILD | WS_VISIBLE,
         margin, px(116), client_width - margin * 2, px(20), dialog, nullptr,
         GetModuleHandleW(nullptr), nullptr);
-    HWND ok = CreateWindowExW(0, L"BUTTON", L"OK",
+    state.ok = CreateWindowExW(0, L"BUTTON", L"OK",
                               WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
                               client_width - margin - px(84), px(142), px(84), px(28), dialog,
                               reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDOK)),
                               GetModuleHandleW(nullptr), nullptr);
-    HWND cancel = CreateWindowExW(0, L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                                  client_width - margin * 2 - px(84) * 2, px(142), px(84),
-                                  px(28), dialog,
-                                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDCANCEL)),
-                                  GetModuleHandleW(nullptr), nullptr);
-    if (!label || !state.combo || !state.startup || !state.snap || !hint || !ok || !cancel) {
+    state.cancel = CreateWindowExW(0, L"BUTTON", L"Cancel",
+                                   WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+                                   client_width - margin * 2 - px(84) * 2, px(142), px(84),
+                                   px(28), dialog,
+                                   reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDCANCEL)),
+                                   GetModuleHandleW(nullptr), nullptr);
+    if (!state.label || !state.combo || !state.startup || !state.snap || !state.hint ||
+        !state.ok || !state.cancel) {
         DestroyWindow(dialog);
         return;
     }
 
     const HFONT font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
-    SendMessageW(label, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    SendMessageW(state.label, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     SendMessageW(state.combo, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     SendMessageW(state.startup, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     SendMessageW(state.snap, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
-    SendMessageW(hint, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
-    SendMessageW(ok, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
-    SendMessageW(cancel, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    SendMessageW(state.hint, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    SendMessageW(state.ok, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    SendMessageW(state.cancel, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
 
     for (int i = 0; i < 4; ++i) {
         SendMessageW(state.combo, CB_ADDSTRING, 0,
@@ -220,6 +273,7 @@ void ShowSettingsDialog(HWND owner, App& app) {
     SendMessageW(state.combo, CB_SETCURSEL, current, 0);
     CheckDlgButton(dialog, kStartupCheck, StartupEnabled() ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(dialog, kSnapCheck, app.snap_enabled() ? BST_CHECKED : BST_UNCHECKED);
+    LayoutSettings(dialog, &state);
 
     EnableWindow(owner, FALSE);
     ShowWindow(dialog, SW_SHOW);
