@@ -22,7 +22,7 @@ Status key: `[ ]` open, `[x]` done, `[~]` in progress.
 - [x] Move file operations and icon extraction off the UI/OLE thread; show progress or at least avoid a frozen window.
 - [x] Run manual **Check for updates** on a worker thread with cancel/progress.
 - [x] Position the update progress dialog on a visible monitor; the hidden tray host has a zero rect.
-- [ ] Restore the tray icon after Explorer restarts (`TaskbarCreated`) and retry a failed `NIM_ADD`.
+- [x] Restore the tray icon after Explorer restarts (`TaskbarCreated`) and retry a failed `NIM_ADD`.
 - [ ] Add tab overflow handling: scrolling/chevrons and keep the active tab addressable.
 - [ ] Fix Settings dialog DPI sizing (`AdjustWindowRectExForDpi`, `WM_DPICHANGED`).
 - [x] Resolve the real Desktop with `SHGetKnownFolderPath(FOLDERID_Desktop)` for release builds; keep the literal profile path for isolated development tests.

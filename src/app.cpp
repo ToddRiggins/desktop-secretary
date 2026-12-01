@@ -16,6 +16,8 @@ namespace {
 constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kGroupClosedMessage = WM_APP + 2;
 constexpr UINT kQuitMessage = WM_APP + 3;
+constexpr UINT_PTR kTrayRetryTimer = 1;
+constexpr UINT kTrayRetryDelayMs = 5000;
 
 constexpr UINT kTrayNewGroup = 1;
 constexpr UINT kTrayShowAll = 2;
@@ -30,6 +32,11 @@ constexpr UINT kGroupClosedFirst = 500;
 
 constexpr float kFontScales[] = {0.9f, 1.0f, 1.15f, 1.3f};
 constexpr const wchar_t* kFontLabels[] = {L"Small", L"Normal", L"Large", L"Extra large"};
+
+UINT TaskbarCreatedMessage() {
+    static const UINT message = RegisterWindowMessageW(L"TaskbarCreated");
+    return message;
+}
 
 }  // namespace
 
@@ -133,6 +140,7 @@ bool App::CreateHost() {
 }
 
 void App::AddTray() {
+    if (!host_) return;
     tray_.cbSize = sizeof(tray_);
     tray_.hWnd = host_;
     tray_.uID = 1;
@@ -141,9 +149,15 @@ void App::AddTray() {
     tray_.hIcon = LoadIconW(instance_, MAKEINTRESOURCEW(1));
     wcscpy_s(tray_.szTip, AppDisplayName());
     tray_added_ = Shell_NotifyIconW(NIM_ADD, &tray_) != FALSE;
+    if (tray_added_) {
+        KillTimer(host_, kTrayRetryTimer);
+    } else {
+        SetTimer(host_, kTrayRetryTimer, kTrayRetryDelayMs, nullptr);
+    }
 }
 
 void App::RemoveTray() {
+    if (host_) KillTimer(host_, kTrayRetryTimer);
     if (tray_added_) {
         Shell_NotifyIconW(NIM_DELETE, &tray_);
         tray_added_ = false;
@@ -503,6 +517,15 @@ void App::NotifyGroupClosed(GroupWindow* group) {
 }
 
 LRESULT App::HandleHost(UINT message, WPARAM wparam, LPARAM lparam) {
+    const UINT taskbar_created = TaskbarCreatedMessage();
+    if (taskbar_created != 0 && message == taskbar_created) {
+        if (!stopping_ && host_) {
+            tray_added_ = false;
+            AddTray();
+        }
+        return 0;
+    }
+
     switch (message) {
     case kTrayMessage:
         switch (LOWORD(lparam)) {
@@ -516,6 +539,10 @@ LRESULT App::HandleHost(UINT message, WPARAM wparam, LPARAM lparam) {
         default:
             break;
         }
+        return 0;
+
+    case kTrayRetryTimer:
+        if (!stopping_) AddTray();
         return 0;
 
     case kGroupClosedMessage: {
