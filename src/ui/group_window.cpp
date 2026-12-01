@@ -919,7 +919,6 @@ void GroupWindow::Render() {
 
     auto text_brush = solid(Color(243, 243, 243));
     auto muted_brush = solid(Color(166, 166, 166));
-    auto accent = solid(Color(96, 205, 255));
 
     std::vector<Item>& items = Items();
     int& start_row = ActiveTab().start_row;
@@ -957,11 +956,6 @@ void GroupWindow::Render() {
             target->FillRoundedRectangle(
                 rounded(D2D1::RectF(tab_x, tab_top, tab_x + tab_w, tab_top + kTabHeight), 4),
                 tab_fill.Get());
-        }
-        if (active && accent) {
-            target->DrawLine(D2D1::Point2F(tab_x + 6, tab_top + kTabHeight - 2),
-                             D2D1::Point2F(tab_x + tab_w - 6, tab_top + kTabHeight - 2),
-                             accent.Get(), 2.0f);
         }
         if (renderer_->tab_format) {
             ID2D1Brush* tab_text = active ? text_brush.Get() : muted_brush.Get();
