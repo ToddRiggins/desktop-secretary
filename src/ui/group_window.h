@@ -92,6 +92,7 @@ private:
     void SwitchTab(int index);
     void ScrollBy(int rows);
     void ScrollTabs(int delta);
+    bool UpdateHoverFromCursor();
     int MaxStartRow() const;
     int Columns() const;
     int Rows() const;

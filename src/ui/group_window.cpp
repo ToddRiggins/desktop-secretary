@@ -1129,13 +1129,46 @@ int GroupWindow::MaxStartRow() const {
     return std::max(0, total_rows - Rows());
 }
 
+bool GroupWindow::UpdateHoverFromCursor() {
+    if (!hwnd_) return false;
+
+    POINT cursor{};
+    if (!GetCursorPos(&cursor)) return false;
+    ScreenToClient(hwnd_, &cursor);
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    if (!Contains(client, cursor.x, cursor.y)) {
+        const bool changed = hovered_ != -1 || hovered_tab_ != -1 || hovered_add_;
+        hovered_ = -1;
+        hovered_tab_ = -1;
+        hovered_add_ = false;
+        return changed;
+    }
+
+    const float scale = TotalScale();
+    const int x = static_cast<int>(std::lround(static_cast<double>(cursor.x) / scale));
+    const int y = static_cast<int>(std::lround(static_cast<double>(cursor.y) / scale));
+    const int tab = HitTab(x, y);
+    const bool add_tab = HitAddTab(x, y);
+    const int hit = (tab >= 0 || add_tab) ? -1 : HitItem(x, y);
+    const bool changed =
+        tab != hovered_tab_ || add_tab != hovered_add_ || hit != hovered_;
+    hovered_tab_ = tab;
+    hovered_add_ = add_tab;
+    hovered_ = hit;
+    return changed;
+}
+
 void GroupWindow::ScrollBy(int rows) {
     const int max_start = MaxStartRow();
     int& start_row = ActiveTab().start_row;
     const int next = std::clamp(start_row + rows, 0, max_start);
-    if (next == start_row) return;
-    start_row = next;
-    Render();
+    const bool layout_changed = next != start_row;
+    if (layout_changed) {
+        start_row = next;
+        Render();
+    }
+    if (UpdateHoverFromCursor()) Render();
 }
 
 void GroupWindow::ScrollTabs(int delta) {
@@ -2058,6 +2091,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
                 if (start != active_start) {
                     active_start = start;
                     Render();
+                    if (UpdateHoverFromCursor()) Render();
                 }
             }
             return 0;
