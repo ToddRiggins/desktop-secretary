@@ -230,16 +230,22 @@ void App::AppendGroupsMenu(HMENU menu, HWND exclude) const {
 
     for (size_t i = 0; i < groups_.size(); ++i) {
         if (groups_[i]->hwnd() == exclude) continue;
-        std::wstring label = groups_[i]->title();
-        if (label.empty()) label = L"Group";
+        std::wstring label = groups_[i]->display_name();
         AppendMenuW(groups, MF_STRING, kGroupOpenFirst + static_cast<UINT>(i), label.c_str());
         any = true;
     }
 
     if (any && !closed_groups_.empty()) AppendMenuW(groups, MF_SEPARATOR, 0, nullptr);
     for (size_t i = 0; i < closed_groups_.size(); ++i) {
-        std::wstring label = closed_groups_[i].title;
-        if (label.empty()) label = L"Group";
+        std::wstring label;
+        for (const TabState& tab : closed_groups_[i].tabs) {
+            if (tab.title.empty()) continue;
+            if (!label.empty()) label += L" · ";
+            label += tab.title;
+        }
+        if (label.empty()) {
+            label = closed_groups_[i].title.empty() ? L"Group" : closed_groups_[i].title;
+        }
         label += L" (closed)";
         AppendMenuW(groups, MF_STRING, kGroupClosedFirst + static_cast<UINT>(i),
                     label.c_str());

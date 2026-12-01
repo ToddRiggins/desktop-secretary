@@ -586,6 +586,17 @@ RECT GroupWindow::CardRect() const {
     return rect;
 }
 
+std::wstring GroupWindow::display_name() const {
+    std::wstring label;
+    for (const Tab& tab : tabs_) {
+        if (tab.title.empty()) continue;
+        if (!label.empty()) label += L" · ";
+        label += tab.title;
+    }
+    if (label.empty()) label = title_.empty() ? L"Group" : title_;
+    return label;
+}
+
 void GroupWindow::Destroy() {
     if (hwnd_ && IsWindow(hwnd_)) DestroyWindow(hwnd_);
 }

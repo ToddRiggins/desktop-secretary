@@ -29,7 +29,7 @@ public:
     void Show(bool activate = false);
     void Destroy();
     HWND hwnd() const { return hwnd_; }
-    const std::wstring& title() const { return title_; }
+    std::wstring display_name() const;
     bool needs_save() const { return needs_save_; }
     RECT CardRect() const;
 
