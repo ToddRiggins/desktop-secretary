@@ -1640,8 +1640,11 @@ GroupWindow::ResizeEdge GroupWindow::HitResizeEdge(int x, int y) const {
 }
 
 void GroupWindow::UpdateResize(POINT cursor) {
-    const int dx = cursor.x - resize_cursor_.x;
-    const int dy = cursor.y - resize_cursor_.y;
+    const float scale = TotalScale();
+    const int dx = static_cast<int>(
+        std::lround(static_cast<double>(cursor.x - resize_cursor_.x) / scale));
+    const int dy = static_cast<int>(
+        std::lround(static_cast<double>(cursor.y - resize_cursor_.y) / scale));
 
     const bool left = resizing_ == ResizeEdge::Left || resizing_ == ResizeEdge::TopLeft ||
                       resizing_ == ResizeEdge::BottomLeft;
@@ -1715,7 +1718,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (edge != ResizeEdge::None) {
             resizing_ = edge;
             SetCapture(hwnd_);
-            resize_cursor_ = POINT{x, y};
+            GetCursorPos(&resize_cursor_);
             GetWindowRect(hwnd_, &resize_window_);
             resize_card_w_ = card_w_;
             resize_card_h_ = card_h_;
@@ -1778,10 +1781,8 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             }
         }
         if (resizing_ != ResizeEdge::None) {
-            const float scale = TotalScale();
-            POINT cursor{
-                static_cast<LONG>(std::lround(static_cast<double>(GET_X_LPARAM(lparam)) / scale)),
-                static_cast<LONG>(std::lround(static_cast<double>(GET_Y_LPARAM(lparam)) / scale))};
+            POINT cursor{};
+            GetCursorPos(&cursor);
             UpdateResize(cursor);
             return 0;
         }

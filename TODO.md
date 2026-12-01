@@ -14,7 +14,7 @@ Status key: `[ ]` open, `[x]` done, `[~]` in progress.
 
 ## Medium priority
 
-- [ ] Fix left/top resize: use screen coordinates instead of client coordinates so the edge follows the pointer. (`src/ui/group_window.cpp::UpdateResize`)
+- [x] Fix left/top resize: use screen coordinates instead of client coordinates so the edge follows the pointer. (`src/ui/group_window.cpp::UpdateResize`)
 - [ ] Honor the tab under the drop point instead of always using the active tab.
 - [x] Only let **Move to Desktop** move files inside the active tab folder; external references should be forgotten, not moved.
 - [ ] Preserve entries for offline/unavailable paths: prune only on `ERROR_FILE_NOT_FOUND`/`ERROR_PATH_NOT_FOUND`, not on network/USB errors.
