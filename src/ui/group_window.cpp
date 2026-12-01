@@ -176,6 +176,14 @@ IconBitmap IconToPixels(HICON icon) {
 }
 
 
+bool IsLooseDesktopPath(const std::wstring& path) {
+    const std::wstring desktop = DesktopFolder();
+    if (desktop.empty()) return false;
+    const size_t slash = path.find_last_of(L"\\/");
+    if (slash == std::wstring::npos) return false;
+    return SamePath(path.substr(0, slash), desktop);
+}
+
 std::wstring CreateTabFolder() {
     std::wstring root = LocalAppDataFolder();
     if (root.empty()) return {};
@@ -560,9 +568,11 @@ bool GroupWindow::Create(HINSTANCE instance) {
     return true;
 }
 
-void GroupWindow::Show() {
+void GroupWindow::Show(bool activate) {
     if (!hwnd_) return;
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+    SetWindowPos(hwnd_, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    if (activate) SetForegroundWindow(hwnd_);
 }
 
 void GroupWindow::Destroy() {
@@ -654,13 +664,24 @@ void GroupWindow::ReleaseIconBitmaps() {
 void GroupWindow::LoadItems() {
     DestroyIcons();
     tabs_.clear();
+    needs_save_ = false;
     for (const TabState& pending : pending_tabs_) {
         Tab tab;
         tab.title = pending.title.empty() ? L"Tab" : pending.title;
         tab.folder = pending.folder;
-        if (tab.folder.empty()) tab.folder = CreateTabFolder();
+        if (tab.folder.empty()) {
+            tab.folder = CreateTabFolder();
+            needs_save_ = true;
+        }
         for (const std::wstring& path : pending.paths) {
-            if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+            if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+                needs_save_ = true;
+                continue;
+            }
+            if (IsLooseDesktopPath(path)) {
+                needs_save_ = true;
+                continue;
+            }
 
             bool duplicate = false;
             for (const Item& item : tab.items) {
@@ -669,7 +690,10 @@ void GroupWindow::LoadItems() {
                     break;
                 }
             }
-            if (duplicate) continue;
+            if (duplicate) {
+                needs_save_ = true;
+                continue;
+            }
 
             Item item;
             item.path = path;
@@ -686,6 +710,7 @@ void GroupWindow::LoadItems() {
         tab.title = L"Desktop";
         tab.folder = CreateTabFolder();
         tabs_.push_back(std::move(tab));
+        needs_save_ = true;
     }
     active_tab_ = std::clamp(initial_active_tab_, 0, static_cast<int>(tabs_.size()) - 1);
     selected_ = -1;

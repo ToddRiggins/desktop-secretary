@@ -40,7 +40,7 @@ private:
     void RemoveTray();
     void ShowTrayMenu();
     void ShowAll();
-    GroupWindow* CreateGroup(GroupState state);
+    GroupWindow* CreateGroup(GroupState state, bool activate = false);
     void Shutdown();
 
     HINSTANCE instance_;

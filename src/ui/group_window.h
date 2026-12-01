@@ -26,9 +26,10 @@ public:
     ~GroupWindow() override;
 
     bool Create(HINSTANCE instance);
-    void Show();
+    void Show(bool activate = false);
     void Destroy();
     HWND hwnd() const { return hwnd_; }
+    bool needs_save() const { return needs_save_; }
 
     void Capture(GroupState& state) const;
     void ApplyUserScale(float scale);
@@ -113,6 +114,7 @@ private:
     std::wstring title_;
     std::vector<Tab> tabs_;
     std::vector<TabState> pending_tabs_;
+    bool needs_save_ = false;
     int initial_active_tab_ = 0;
     int active_tab_ = 0;
     float user_scale_ = 1.0f;

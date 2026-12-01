@@ -84,7 +84,7 @@ installer. See [Code signing and SmartScreen](#-code-signing-and-smartscreen).
 
 ## 🚀 Quick start
 
-1. Click **+** in the tab strip to create a tab and give it a name.
+1. A group window appears with one empty tab. Click **+** to add more tabs.
 2. Drag files or folders from the Desktop onto that tab.
    They move into the tab's folder and leave the Desktop.
 3. Double-click an item to open it.
@@ -108,6 +108,8 @@ Desktop                              %LOCALAPPDATA%\Desktop Secretary\Groups
   group prunes it.
 - Files are never copied by the app, and group entries are not shortcuts.
   Removing a file from its group folder deletes it.
+- New groups and tabs start empty. Legacy tabs that referenced loose Desktop
+  files load empty; those files stay on the Desktop until you drag them in.
 
 ## ⚙️ Settings
 

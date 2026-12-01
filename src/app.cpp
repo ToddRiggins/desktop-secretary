@@ -66,7 +66,7 @@ bool App::Init() {
     }
 
     for (GroupState& group : state.groups) {
-        CreateGroup(std::move(group));
+        CreateGroup(std::move(group), created_default && groups_.empty());
     }
 
     if (groups_.empty()) {
@@ -78,13 +78,17 @@ bool App::Init() {
         group.active_tab = 0;
         group.x = 120;
         group.y = 120;
-        CreateGroup(std::move(group));
+        CreateGroup(std::move(group), true);
         created_default = true;
     }
 
     if (groups_.empty()) return false;
 
-    if (created_default) Save();
+    bool needs_save = created_default;
+    for (const std::unique_ptr<GroupWindow>& group : groups_) {
+        if (group->needs_save()) needs_save = true;
+    }
+    if (needs_save) Save();
     StartAutomaticUpdateCheck(host_);
     return true;
 }
@@ -196,15 +200,15 @@ void App::ShowTrayMenu() {
 }
 
 void App::ShowAll() {
-    for (std::unique_ptr<GroupWindow>& group : groups_) {
-        group->Show();
+    for (size_t i = 0; i < groups_.size(); ++i) {
+        groups_[i]->Show(i == 0);
     }
 }
 
-GroupWindow* App::CreateGroup(GroupState state) {
+GroupWindow* App::CreateGroup(GroupState state, bool activate) {
     auto group = std::make_unique<GroupWindow>(*this, std::move(state));
     if (!group->Create(instance_)) return nullptr;
-    group->Show();
+    group->Show(activate);
     groups_.push_back(std::move(group));
     return groups_.back().get();
 }
@@ -221,7 +225,7 @@ void App::NewGroup() {
     state.active_tab = 0;
     state.x = work.left + 140 + static_cast<int>(groups_.size()) * 36;
     state.y = work.top + 140 + static_cast<int>(groups_.size()) * 36;
-    if (CreateGroup(std::move(state))) Save();
+    if (CreateGroup(std::move(state), true)) Save();
 }
 
 void App::SetUserScale(float scale) {
