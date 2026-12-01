@@ -2195,11 +2195,45 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         ScrollBy(GET_WHEEL_DELTA_WPARAM(wparam) > 0 ? -1 : 1);
         return 0;
 
-    case WM_DPICHANGED:
-        dpi_ = HIWORD(wparam);
-        Layout();
+    case WM_DPICHANGED: {
+        const UINT new_dpi = HIWORD(wparam);
+        if (new_dpi != 0) dpi_ = new_dpi;
+
+        const auto* suggested = reinterpret_cast<const RECT*>(lparam);
+        const float scale = std::max(0.01f, TotalScale());
+        if (suggested && suggested->right > suggested->left &&
+            suggested->bottom > suggested->top) {
+            const int suggested_width = suggested->right - suggested->left;
+            const int suggested_height = suggested->bottom - suggested->top;
+            const int new_card_w = static_cast<int>(std::lround(
+                static_cast<double>(suggested_width) / scale - kShadow * 2));
+            const int new_card_h = static_cast<int>(std::lround(
+                static_cast<double>(suggested_height) / scale - kShadow * 2));
+            card_w_ = std::clamp(new_card_w, kMinCardW, kMaxCardW);
+            card_h_ = std::clamp(new_card_h, kMinCardH, kMaxCardH);
+            SetWindowPos(hwnd_, nullptr, suggested->left, suggested->top, suggested_width,
+                         suggested_height, SWP_NOZORDER | SWP_NOACTIVATE);
+        } else {
+            Layout();
+        }
+
+        tab_scroll_to_active_ = true;
+        item_drag_armed_ = false;
+        pressed_item_ = -1;
         Render();
+
+        if (dragging_) {
+            GetCursorPos(&drag_cursor_);
+            GetWindowRect(hwnd_, &drag_window_);
+        }
+        if (resizing_ != ResizeEdge::None) {
+            GetCursorPos(&resize_cursor_);
+            GetWindowRect(hwnd_, &resize_window_);
+            resize_card_w_ = card_w_;
+            resize_card_h_ = card_h_;
+        }
         return 0;
+    }
 
     case WM_SETCURSOR:
         if (LOWORD(lparam) == HTCLIENT) {
