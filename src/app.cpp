@@ -31,8 +31,6 @@ constexpr UINT kGroupClosedFirst = 500;
 constexpr float kFontScales[] = {0.9f, 1.0f, 1.15f, 1.3f};
 constexpr const wchar_t* kFontLabels[] = {L"Small", L"Normal", L"Large", L"Extra large"};
 
-const wchar_t* kHostClass = L"DesktopSecretaryHost";
-
 }  // namespace
 
 App::App(HINSTANCE instance) : instance_(instance) {}
@@ -123,12 +121,12 @@ bool App::CreateHost() {
     window_class.cbSize = sizeof(window_class);
     window_class.lpfnWndProc = HostProc;
     window_class.hInstance = instance_;
-    window_class.lpszClassName = kHostClass;
+    window_class.lpszClassName = kHostWindowClass;
     if (!RegisterClassExW(&window_class) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
         return false;
     }
 
-    host_ = CreateWindowExW(0, kHostClass, AppDisplayName(), WS_POPUP, 0, 0, 0, 0,
+    host_ = CreateWindowExW(0, kHostWindowClass, AppDisplayName(), WS_POPUP, 0, 0, 0, 0,
                             nullptr, nullptr, instance_, this);
     if (!host_) host_ = nullptr;
     return host_ != nullptr;
@@ -513,6 +511,25 @@ LRESULT App::HandleHost(UINT message, WPARAM wparam, LPARAM lparam) {
         Save();
         return 0;
     }
+
+    case kActivateMessage:
+        if (groups_.empty()) {
+            ShowTrayMenu();
+        } else {
+            ShowAll();
+        }
+        return 0;
+
+    case WM_CLOSE:
+        RequestQuit();
+        return 0;
+
+    case WM_QUERYENDSESSION:
+        return TRUE;
+
+    case WM_ENDSESSION:
+        if (wparam) Shutdown();
+        return 0;
 
     case kUpdateAvailableMessage: {
         auto* info = reinterpret_cast<UpdateInfo*>(lparam);

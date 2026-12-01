@@ -184,6 +184,36 @@ bool IsLooseDesktopPath(const std::wstring& path) {
     return SamePath(path.substr(0, slash), desktop);
 }
 
+bool EnsureDirectory(const std::wstring& folder) {
+    if (folder.empty()) return false;
+    if (IsDirectory(folder)) return true;
+    return CreateDirectoryW(folder.c_str(), nullptr) != FALSE;
+}
+
+bool IsPathInsideFolder(const std::wstring& path, const std::wstring& folder) {
+    if (folder.empty() || path.size() <= folder.size()) return false;
+    if (_wcsnicmp(path.c_str(), folder.c_str(), folder.size()) != 0) return false;
+    const wchar_t next = path[folder.size()];
+    return next == L'\\' || next == L'/';
+}
+
+bool FolderHasEntries(const std::wstring& folder) {
+    if (folder.empty()) return false;
+    WIN32_FIND_DATAW data{};
+    HANDLE find = FindFirstFileW((folder + L"\\*").c_str(), &data);
+    if (find == INVALID_HANDLE_VALUE) return false;
+
+    bool any = false;
+    do {
+        if (wcscmp(data.cFileName, L".") != 0 && wcscmp(data.cFileName, L"..") != 0) {
+            any = true;
+            break;
+        }
+    } while (FindNextFileW(find, &data));
+    FindClose(find);
+    return any;
+}
+
 std::wstring CreateTabFolder() {
     std::wstring root = LocalAppDataFolder();
     if (root.empty()) return {};
@@ -694,6 +724,10 @@ void GroupWindow::LoadItems() {
         if (tab.folder.empty()) {
             tab.folder = CreateTabFolder();
             needs_save_ = true;
+        } else if (!IsDirectory(tab.folder)) {
+            if (CreateDirectoryW(tab.folder.c_str(), nullptr) != FALSE) {
+                needs_save_ = true;
+            }
         }
         for (const std::wstring& path : pending.paths) {
             if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
@@ -757,16 +791,28 @@ void GroupWindow::AddItemPath(const std::wstring& path) {
     hovered_ = -1;
 }
 
-void GroupWindow::OnPathsDropped(const std::vector<std::wstring>& paths) {
+bool GroupWindow::OnPathsDropped(const std::vector<std::wstring>& paths) {
     Tab& tab = ActiveTab();
     if (tab.folder.empty()) tab.folder = CreateTabFolder();
-    if (tab.folder.empty()) return;
+    if (!EnsureDirectory(tab.folder)) {
+        MessageBoxW(hwnd_,
+                    L"The tab folder is missing and could not be created. No files were moved.",
+                    L"Desktop Secretary", MB_OK | MB_ICONWARNING);
+        return false;
+    }
 
     bool moved = false;
+    bool failed = false;
     for (const std::wstring& source : paths) {
-        if (GetFileAttributesW(source.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+        if (GetFileAttributesW(source.c_str()) == INVALID_FILE_ATTRIBUTES) {
+            failed = true;
+            continue;
+        }
         const std::wstring destination = UniqueDestination(tab.folder, source);
-        if (destination.empty()) continue;
+        if (destination.empty()) {
+            failed = true;
+            continue;
+        }
         if (SamePath(source, destination)) {
             AddItemPath(source);
             continue;
@@ -775,7 +821,7 @@ void GroupWindow::OnPathsDropped(const std::vector<std::wstring>& paths) {
             AddItemPath(destination);
             moved = true;
         } else {
-            AddItemPath(source);
+            failed = true;
         }
     }
 
@@ -785,6 +831,14 @@ void GroupWindow::OnPathsDropped(const std::vector<std::wstring>& paths) {
         app_.Save();
     }
     Render();
+
+    if (failed) {
+        MessageBoxW(hwnd_,
+                    L"Some items could not be moved into this tab. They were left in their "
+                    L"original locations and were not added to the group.",
+                    L"Desktop Secretary", MB_OK | MB_ICONWARNING);
+    }
+    return !failed;
 }
 
 void GroupWindow::PruneMissingItems() {
@@ -810,7 +864,8 @@ void GroupWindow::MoveItemToDesktop(int index) {
     if (index < 0 || index >= static_cast<int>(items.size())) return;
 
     const std::wstring source = items[index].path;
-    if (GetFileAttributesW(source.c_str()) != INVALID_FILE_ATTRIBUTES &&
+    const bool owned = IsPathInsideFolder(source, ActiveTab().folder);
+    if (owned && GetFileAttributesW(source.c_str()) != INVALID_FILE_ATTRIBUTES &&
         !IsLooseDesktopPath(source)) {
         const std::wstring desktop = DesktopFolder();
         if (desktop.empty()) {
@@ -1508,6 +1563,14 @@ void GroupWindow::RenameTab(int index) {
 
 void GroupWindow::CloseTab(int index) {
     if (index < 0 || index >= static_cast<int>(tabs_.size()) || tabs_.size() <= 1) return;
+
+    if (!tabs_[index].items.empty() || FolderHasEntries(tabs_[index].folder)) {
+        MessageBoxW(hwnd_,
+                    L"This tab still contains files. Move them to the Desktop or empty the "
+                    L"tab folder before closing it.",
+                    L"Desktop Secretary", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
 
     const bool was_active = index == active_tab_;
     for (Item& item : tabs_[index].items) {

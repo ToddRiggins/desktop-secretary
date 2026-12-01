@@ -1,6 +1,33 @@
 #include "ui/drop_target.h"
 
 #include <shellapi.h>
+#include <shlobj.h>
+
+namespace {
+
+void SetPerformedDropEffect(IDataObject* data, DWORD effect) {
+    static const CLIPFORMAT format_id =
+        static_cast<CLIPFORMAT>(RegisterClipboardFormatW(CFSTR_PERFORMEDDROPEFFECT));
+    if (!format_id || !data) return;
+
+    FORMATETC format{format_id, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+    STGMEDIUM medium{};
+    medium.tymed = TYMED_HGLOBAL;
+    medium.hGlobal = GlobalAlloc(GMEM_MOVEABLE, sizeof(DWORD));
+    if (!medium.hGlobal) return;
+
+    auto* value = static_cast<DWORD*>(GlobalLock(medium.hGlobal));
+    if (!value) {
+        GlobalFree(medium.hGlobal);
+        return;
+    }
+    *value = effect;
+    GlobalUnlock(medium.hGlobal);
+
+    if (FAILED(data->SetData(&format, &medium, TRUE))) ReleaseStgMedium(&medium);
+}
+
+}  // namespace
 
 STDMETHODIMP DropTarget::QueryInterface(REFIID riid, void** object) {
     if (!object) return E_POINTER;
@@ -30,26 +57,41 @@ bool DropTarget::HasFiles(IDataObject* data) {
 }
 
 STDMETHODIMP DropTarget::DragEnter(IDataObject* data, DWORD, POINTL, DWORD* effect) {
-    *effect = (sink_ && sink_->CanMovePaths() && HasFiles(data)) ? DROPEFFECT_MOVE
-                                                                   : DROPEFFECT_NONE;
+    if (!effect) return E_POINTER;
+    has_files_ = sink_ && sink_->CanMovePaths() && HasFiles(data) &&
+                 ((*effect & DROPEFFECT_MOVE) != 0);
+    *effect = (has_files_ && (*effect & DROPEFFECT_MOVE)) ? DROPEFFECT_MOVE
+                                                          : DROPEFFECT_NONE;
     return S_OK;
 }
 
 STDMETHODIMP DropTarget::DragOver(DWORD, POINTL, DWORD* effect) {
-    *effect = (sink_ && sink_->CanMovePaths()) ? DROPEFFECT_MOVE : DROPEFFECT_NONE;
+    if (!effect) return E_POINTER;
+    *effect = (has_files_ && sink_ && sink_->CanMovePaths() && (*effect & DROPEFFECT_MOVE))
+                  ? DROPEFFECT_MOVE
+                  : DROPEFFECT_NONE;
     return S_OK;
 }
 
 STDMETHODIMP DropTarget::DragLeave() {
+    has_files_ = false;
     return S_OK;
 }
 
 STDMETHODIMP DropTarget::Drop(IDataObject* data, DWORD, POINTL, DWORD* effect) {
-    *effect = (sink_ && sink_->CanMovePaths()) ? DROPEFFECT_MOVE : DROPEFFECT_NONE;
-    if (!sink_ || !sink_->CanMovePaths()) return S_OK;
+    if (!effect) return E_POINTER;
+    *effect = DROPEFFECT_NONE;
+    if (!has_files_ || !sink_ || !sink_->CanMovePaths()) {
+        has_files_ = false;
+        return S_OK;
+    }
+
     FORMATETC format = {CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
     STGMEDIUM medium{};
-    if (!data || FAILED(data->GetData(&format, &medium))) return S_OK;
+    if (!data || FAILED(data->GetData(&format, &medium))) {
+        has_files_ = false;
+        return S_OK;
+    }
 
     std::vector<std::wstring> paths;
     if (HDROP drop = static_cast<HDROP>(GlobalLock(medium.hGlobal))) {
@@ -65,6 +107,10 @@ STDMETHODIMP DropTarget::Drop(IDataObject* data, DWORD, POINTL, DWORD* effect) {
     }
     ReleaseStgMedium(&medium);
 
-    if (sink_ && !paths.empty()) sink_->OnPathsDropped(paths);
+    if (sink_ && !paths.empty()) {
+        const bool moved = sink_->OnPathsDropped(paths);
+        if (moved) SetPerformedDropEffect(data, DROPEFFECT_NONE);
+    }
+    has_files_ = false;
     return S_OK;
 }

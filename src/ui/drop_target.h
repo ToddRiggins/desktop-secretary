@@ -10,11 +10,12 @@
 struct IDropSink {
     virtual ~IDropSink() = default;
     virtual bool CanMovePaths() const = 0;
-    virtual void OnPathsDropped(const std::vector<std::wstring>& paths) = 0;
+    // Returns true only when every supplied path was accepted/moved.
+    virtual bool OnPathsDropped(const std::vector<std::wstring>& paths) = 0;
 };
 
-// Accepts shell drops as references. The returned effect is LINK, so Explorer
-// never moves or copies the source.
+// Accepts shell file drops and moves them itself. The target reports an
+// optimized move, so the shell source must not delete the originals.
 class DropTarget final : public IDropTarget {
 public:
     explicit DropTarget(IDropSink* sink) : sink_(sink) {}
@@ -32,4 +33,5 @@ private:
 
     IDropSink* sink_;
     LONG refs_ = 1;
+    bool has_files_ = false;
 };

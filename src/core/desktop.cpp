@@ -1,9 +1,12 @@
 #include "core/desktop.h"
 
 #include <windows.h>
+#include <shlobj.h>
 
 #include <algorithm>
 #include <vector>
+
+#include "core/app_paths.h"
 
 namespace {
 
@@ -25,8 +28,17 @@ bool NameLess(const std::wstring& a, const std::wstring& b) {
 
 std::wstring DesktopFolder() {
     const std::wstring profile = Environment(L"USERPROFILE");
-    if (profile.empty()) return {};
-    return profile + L"\\Desktop";
+    if (IsDevelopmentBuild()) {
+        return profile.empty() ? std::wstring() : profile + L"\\Desktop";
+    }
+
+    PWSTR known = nullptr;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Desktop, 0, nullptr, &known)) && known) {
+        std::wstring folder = known;
+        CoTaskMemFree(known);
+        return folder;
+    }
+    return profile.empty() ? std::wstring() : profile + L"\\Desktop";
 }
 
 bool IsDirectory(const std::wstring& path) {

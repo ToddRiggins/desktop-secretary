@@ -30,6 +30,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
 RestartApplications=no
+AppMutex=DesktopSecretaryRelease
 LicenseFile=..\LICENSE
 
 [Languages]

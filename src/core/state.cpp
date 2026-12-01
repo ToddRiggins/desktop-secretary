@@ -242,13 +242,26 @@ void SaveState(const AppState& state) {
         append_group(group, L"closed_group", L"closed_tab");
     }
 
-    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+    const std::wstring temp = path + L".tmp";
+    HANDLE file = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                               FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) return;
 
     const WORD bom = 0xFEFF;
     DWORD written = 0;
-    WriteFile(file, &bom, sizeof(bom), &written, nullptr);
-    WriteFile(file, text.data(), static_cast<DWORD>(text.size() * sizeof(wchar_t)), &written, nullptr);
+    const bool wrote_bom =
+        WriteFile(file, &bom, sizeof(bom), &written, nullptr) != FALSE &&
+        written == sizeof(bom);
+    const DWORD text_bytes = static_cast<DWORD>(text.size() * sizeof(wchar_t));
+    const bool wrote_text =
+        wrote_bom && WriteFile(file, text.data(), text_bytes, &written, nullptr) != FALSE &&
+        written == text_bytes;
+    const bool flushed = wrote_text && FlushFileBuffers(file) != FALSE;
     CloseHandle(file);
+
+    if (!flushed ||
+        !MoveFileExW(temp.c_str(), path.c_str(),
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileW(temp.c_str());
+    }
 }

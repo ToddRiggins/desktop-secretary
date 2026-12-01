@@ -3,8 +3,9 @@
 #include <string>
 #include <vector>
 
-// Literal %USERPROFILE%\Desktop. OneDrive Known Folder redirection is
-// deliberately not followed.
+// Release builds use the Windows Desktop Known Folder (including OneDrive
+// redirection). Development builds use the literal profile Desktop so tests
+// can stay isolated.
 std::wstring DesktopFolder();
 
 // Existing Desktop entries: folders first, then files, each sorted by name.

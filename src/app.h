@@ -10,6 +10,9 @@
 
 class GroupWindow;
 
+inline constexpr wchar_t kHostWindowClass[] = L"DesktopSecretaryHost";
+inline constexpr UINT kActivateMessage = WM_APP + 4;
+
 class App {
 public:
     explicit App(HINSTANCE instance);
