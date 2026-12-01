@@ -1,7 +1,10 @@
 #pragma once
 
 #include <windows.h>
+#include <d2d1.h>
 
+#include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -9,9 +12,13 @@
 #include "ui/drop_target.h"
 
 class App;
-namespace Gdiplus {
-class Bitmap;
-}
+struct Renderer;
+
+struct IconBitmap {
+    int width = 0;
+    int height = 0;
+    std::vector<uint8_t> pixels;  // premultiplied BGRA
+};
 
 class GroupWindow final : public IDropSink {
 public:
@@ -31,7 +38,9 @@ private:
     struct Item {
         std::wstring path;
         std::wstring name;
-        Gdiplus::Bitmap* icon = nullptr;
+        IconBitmap icon;
+        ID2D1Bitmap* d2d_icon = nullptr;
+        unsigned long long icon_generation = 0;
         RECT hit{};
     };
 
@@ -40,9 +49,13 @@ private:
 
     void LoadItems();
     void DestroyIcons();
-    Gdiplus::Bitmap* LoadItemIcon(const std::wstring& path) const;
+    IconBitmap LoadItemIcon(const std::wstring& path) const;
     void AddPaths(const std::vector<std::wstring>& paths);
     void RemoveItem(int index);
+
+    bool EnsureTarget(int width, int height);
+    void ReleaseTarget();
+    void ReleaseIconBitmaps();
 
     void Render();
     void Layout();
@@ -61,6 +74,7 @@ private:
     App& app_;
     HWND hwnd_ = nullptr;
     DropTarget* drop_ = nullptr;
+    std::unique_ptr<Renderer> renderer_;
     std::wstring title_;
     std::vector<Item> items_;
     std::vector<std::wstring> pending_paths_;

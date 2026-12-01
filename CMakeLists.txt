@@ -28,11 +28,14 @@ target_link_options(desktop-secretary PRIVATE /MANIFEST:NO)
 target_link_libraries(desktop-secretary PRIVATE
     user32
     gdi32
-    gdiplus
     shell32
     shlwapi
     ole32
     comctl32
+    d2d1
+    dwrite
+    windowscodecs
+    uuid
 )
 
 set_target_properties(desktop-secretary PROPERTIES

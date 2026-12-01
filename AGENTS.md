@@ -2,8 +2,8 @@
 
 ## Direction
 
-- Native C++20 (Win32 + GDI+), x64 Windows 10/11. No Godot, Electron, Node.js,
-  or scripting runtime.
+- Native C++20 (Win32 + Direct2D/DirectWrite), x64 Windows 10/11. No Godot,
+  Electron, Node.js, or scripting runtime.
 - The Godot 2.0.x app is retired. Its code and history are not part of this
   repository. Do not restore, port, or reference it.
 - The product surface is one or more small rounded "group" windows over the

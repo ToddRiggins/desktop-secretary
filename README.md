@@ -17,6 +17,8 @@ retired on 2026-12-01; this repository is the C++ rewrite.
   in Explorer, Remove from group, Font size, New group, Close group, and Exit.
 - One inset canvas holds all items. Groups scroll vertically with the mouse
   wheel and an Explorer-style scrollbar (drag the thumb or click the track).
+- Text is rendered with DirectWrite on a Direct2D surface at physical pixel
+  size, so it stays crisp at every DPI and font scale.
 - Groups are ordinary windows, not always-on-top: other applications cover
   them normally.
 - Group position, contents, and font size are saved to
@@ -42,7 +44,7 @@ is not on `PATH`, use the copy shipped with Visual Studio under
 ## Layout
 
 ```text
-src/main.cpp             entry point, GDI+/OLE lifetime
+src/main.cpp             entry point, OLE lifetime
 src/app.*                app instance, tray, group lifecycle, state saving
 src/core/desktop.*       literal Desktop enumeration
 src/core/state.*         UTF-16 state file read/write

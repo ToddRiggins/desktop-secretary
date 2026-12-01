@@ -2,15 +2,19 @@
 
 #include <commctrl.h>
 #include <commoncontrols.h>
+#include <d2d1.h>
+#include <dwrite.h>
 #include <objidl.h>
-#include <gdiplus.h>
 #include <shellapi.h>
+#include <wincodec.h>
 #include <windowsx.h>
+#include <wrl/client.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <cwchar>
 #include <string>
 #include <vector>
@@ -18,8 +22,6 @@
 #include "app.h"
 #include "core/desktop.h"
 #include "core/strings.h"
-
-using namespace Gdiplus;
 
 namespace {
 
@@ -63,23 +65,17 @@ bool InRoundRect(const RECT& rect, int x, int y, int radius) {
     return dx * dx + dy * dy <= radius * radius;
 }
 
-void AddRoundRect(GraphicsPath& path, const RectF& rect, float radius) {
-    const float diameter = radius * 2.0f;
-    path.AddArc(rect.X, rect.Y, diameter, diameter, 180.0f, 90.0f);
-    path.AddArc(rect.GetRight() - diameter, rect.Y, diameter, diameter, 270.0f, 90.0f);
-    path.AddArc(rect.GetRight() - diameter, rect.GetBottom() - diameter, diameter, diameter, 0.0f,
-                90.0f);
-    path.AddArc(rect.X, rect.GetBottom() - diameter, diameter, diameter, 90.0f, 90.0f);
-    path.CloseFigure();
+D2D1_COLOR_F Color(BYTE r, BYTE g, BYTE b, BYTE a = 255) {
+    return D2D1::ColorF(r / 255.0f, g / 255.0f, b / 255.0f, a / 255.0f);
 }
 
-Gdiplus::Bitmap* IconToBitmap(HICON icon) {
-    if (!icon) return nullptr;
+IconBitmap IconToPixels(HICON icon) {
+    IconBitmap result;
+    if (!icon) return result;
 
     ICONINFO info{};
-    if (!GetIconInfo(icon, &info)) return nullptr;
+    if (!GetIconInfo(icon, &info)) return result;
 
-    Gdiplus::Bitmap* result = nullptr;
     BITMAP color_info{};
     if (info.hbmColor && GetObjectW(info.hbmColor, sizeof(color_info), &color_info) != 0) {
         const int width = color_info.bmWidth;
@@ -127,33 +123,33 @@ Gdiplus::Bitmap* IconToBitmap(HICON icon) {
                         }
                     }
 
-                    result = new Gdiplus::Bitmap(width, height, PixelFormat32bppARGB);
-                    Gdiplus::BitmapData data{};
-                    Gdiplus::Rect rect(0, 0, width, height);
-                    if (result->LockBits(&rect, Gdiplus::ImageLockModeWrite,
-                                         PixelFormat32bppARGB, &data) == Gdiplus::Ok) {
-                        for (int y = 0; y < height; ++y) {
-                            auto* row = reinterpret_cast<uint8_t*>(data.Scan0) +
-                                        static_cast<size_t>(y) * data.Stride;
-                            for (int x = 0; x < width; ++x) {
-                                const uint32_t pixel =
-                                    pixels[static_cast<size_t>(y) * width + x];
-                                uint32_t alpha = has_alpha ? ((pixel >> 24) & 0xFF) : 255;
-                                if (!mask.empty()) {
-                                    const uint8_t bits =
-                                        mask[static_cast<size_t>(y) * mask_stride + x / 8];
-                                    if ((bits & (0x80 >> (x % 8))) != 0) alpha = 0;
-                                }
-                                row[x * 4 + 0] = static_cast<uint8_t>(pixel & 0xFF);
-                                row[x * 4 + 1] = static_cast<uint8_t>((pixel >> 8) & 0xFF);
-                                row[x * 4 + 2] = static_cast<uint8_t>((pixel >> 16) & 0xFF);
-                                row[x * 4 + 3] = static_cast<uint8_t>(alpha);
+                    result.width = width;
+                    result.height = height;
+                    result.pixels.resize(static_cast<size_t>(width) * height * 4);
+                    for (int y = 0; y < height; ++y) {
+                        for (int x = 0; x < width; ++x) {
+                            const uint32_t pixel = pixels[static_cast<size_t>(y) * width + x];
+                            uint32_t alpha = has_alpha ? ((pixel >> 24) & 0xFF) : 255;
+                            if (!mask.empty()) {
+                                const uint8_t bits =
+                                    mask[static_cast<size_t>(y) * mask_stride + x / 8];
+                                if ((bits & (0x80 >> (x % 8))) != 0) alpha = 0;
                             }
+                            uint32_t blue = pixel & 0xFF;
+                            uint32_t green = (pixel >> 8) & 0xFF;
+                            uint32_t red = (pixel >> 16) & 0xFF;
+                            if (alpha != 255) {
+                                blue = blue * alpha / 255;
+                                green = green * alpha / 255;
+                                red = red * alpha / 255;
+                            }
+                            uint8_t* out =
+                                &result.pixels[(static_cast<size_t>(y) * width + x) * 4];
+                            out[0] = static_cast<uint8_t>(blue);
+                            out[1] = static_cast<uint8_t>(green);
+                            out[2] = static_cast<uint8_t>(red);
+                            out[3] = static_cast<uint8_t>(alpha);
                         }
-                        result->UnlockBits(&data);
-                    } else {
-                        delete result;
-                        result = nullptr;
                     }
                 }
             }
@@ -170,6 +166,125 @@ bool Contains(const RECT& rect, int x, int y) {
 }
 
 }  // namespace
+
+struct Renderer {
+    Microsoft::WRL::ComPtr<ID2D1Factory> d2d_factory;
+    Microsoft::WRL::ComPtr<IDWriteFactory> dwrite_factory;
+    Microsoft::WRL::ComPtr<IWICImagingFactory> wic_factory;
+    Microsoft::WRL::ComPtr<IWICBitmap> wic_bitmap;
+    Microsoft::WRL::ComPtr<ID2D1RenderTarget> target;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> title_format;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> count_format;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> item_format;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> empty_format;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> status_left_format;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> status_right_format;
+    HBITMAP dib = nullptr;
+    HDC dib_dc = nullptr;
+    void* dib_bits = nullptr;
+    UINT width = 0;
+    UINT height = 0;
+    UINT dpi = 0;
+    unsigned long long generation = 0;
+
+    bool Init() {
+        if (!d2d_factory &&
+            FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,
+                                     d2d_factory.GetAddressOf()))) {
+            return false;
+        }
+        if (!dwrite_factory &&
+            FAILED(DWriteCreateFactory(
+                DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                reinterpret_cast<IUnknown**>(dwrite_factory.GetAddressOf())))) {
+            return false;
+        }
+        if (!wic_factory &&
+            FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                                    IID_PPV_ARGS(wic_factory.GetAddressOf())))) {
+            return false;
+        }
+
+        const auto make_format = [this](float size, DWRITE_FONT_WEIGHT weight) {
+            Microsoft::WRL::ComPtr<IDWriteTextFormat> format;
+            dwrite_factory->CreateTextFormat(L"Segoe UI", nullptr, weight,
+                                             DWRITE_FONT_STYLE_NORMAL,
+                                             DWRITE_FONT_STRETCH_NORMAL, size, L"en-us",
+                                             &format);
+            return format;
+        };
+
+        if (!title_format) {
+            title_format = make_format(17.0f, DWRITE_FONT_WEIGHT_BOLD);
+            if (title_format) {
+                title_format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                title_format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            }
+        }
+        if (!count_format) {
+            count_format = make_format(12.0f, DWRITE_FONT_WEIGHT_NORMAL);
+            if (count_format) {
+                count_format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+                count_format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            }
+        }
+        if (!item_format) {
+            item_format = make_format(11.5f, DWRITE_FONT_WEIGHT_NORMAL);
+            if (item_format) {
+                item_format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                item_format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+                item_format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+                Microsoft::WRL::ComPtr<IDWriteInlineObject> sign;
+                if (SUCCEEDED(
+                        dwrite_factory->CreateEllipsisTrimmingSign(item_format.Get(), &sign))) {
+                    DWRITE_TRIMMING trimming{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+                    item_format->SetTrimming(&trimming, sign.Get());
+                }
+            }
+        }
+        if (!empty_format) {
+            empty_format = make_format(12.0f, DWRITE_FONT_WEIGHT_NORMAL);
+            if (empty_format) {
+                empty_format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                empty_format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            }
+        }
+        if (!status_left_format) {
+            status_left_format = make_format(10.5f, DWRITE_FONT_WEIGHT_NORMAL);
+            if (status_left_format) {
+                status_left_format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                status_left_format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            }
+        }
+        if (!status_right_format) {
+            status_right_format = make_format(10.5f, DWRITE_FONT_WEIGHT_NORMAL);
+            if (status_right_format) {
+                status_right_format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+                status_right_format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            }
+        }
+
+        return title_format && count_format && item_format && empty_format &&
+               status_left_format && status_right_format;
+    }
+
+    void ReleaseTarget() {
+        target.Reset();
+        wic_bitmap.Reset();
+        if (dib_dc) {
+            DeleteDC(dib_dc);
+            dib_dc = nullptr;
+        }
+        if (dib) {
+            DeleteObject(dib);
+            dib = nullptr;
+        }
+        dib_bits = nullptr;
+        width = 0;
+        height = 0;
+        dpi = 0;
+    }
+};
 
 namespace {
 
@@ -337,6 +452,7 @@ bool PromptRename(HWND owner, std::wstring& name) {
 
 GroupWindow::GroupWindow(App& app, GroupState state)
     : app_(app),
+      renderer_(std::make_unique<Renderer>()),
       title_(std::move(state.title)),
       pending_paths_(std::move(state.paths)),
       user_scale_(app.user_scale()),
@@ -345,6 +461,7 @@ GroupWindow::GroupWindow(App& app, GroupState state)
 
 GroupWindow::~GroupWindow() {
     DestroyIcons();
+    ReleaseTarget();
 }
 
 bool GroupWindow::Create(HINSTANCE instance) {
@@ -418,7 +535,7 @@ int GroupWindow::S(int value) const {
     return static_cast<int>(std::lround(static_cast<float>(value) * TotalScale()));
 }
 
-Gdiplus::Bitmap* GroupWindow::LoadItemIcon(const std::wstring& path) const {
+IconBitmap GroupWindow::LoadItemIcon(const std::wstring& path) const {
     HICON handle = nullptr;
     SHFILEINFOW info{};
     if (SHGetFileInfoW(path.c_str(), 0, &info, sizeof(info), SHGFI_SYSICONINDEX)) {
@@ -438,19 +555,25 @@ Gdiplus::Bitmap* GroupWindow::LoadItemIcon(const std::wstring& path) const {
             handle = fallback.hIcon;
         }
     }
-    if (!handle) return nullptr;
+    if (!handle) return {};
 
-    Gdiplus::Bitmap* bitmap = IconToBitmap(handle);
+    IconBitmap bitmap = IconToPixels(handle);
     DestroyIcon(handle);
     return bitmap;
 }
 
 void GroupWindow::DestroyIcons() {
+    ReleaseIconBitmaps();
+    for (Item& item : items_) item.icon = IconBitmap{};
+}
+
+void GroupWindow::ReleaseIconBitmaps() {
     for (Item& item : items_) {
-        if (item.icon) {
-            delete item.icon;
-            item.icon = nullptr;
+        if (item.d2d_icon) {
+            item.d2d_icon->Release();
+            item.d2d_icon = nullptr;
         }
+        item.icon_generation = 0;
     }
 }
 
@@ -515,7 +638,7 @@ void GroupWindow::OnPathsDropped(const std::vector<std::wstring>& paths) {
 
 void GroupWindow::RemoveItem(int index) {
     if (index < 0 || index >= static_cast<int>(items_.size())) return;
-    delete items_[index].icon;
+    if (items_[index].d2d_icon) items_[index].d2d_icon->Release();
     items_.erase(items_.begin() + index);
     selected_ = -1;
     hovered_ = -1;
@@ -613,73 +736,173 @@ void GroupWindow::ScrollBy(int rows) {
     Render();
 }
 
+bool GroupWindow::EnsureTarget(int width, int height) {
+    if (!renderer_ || !renderer_->Init()) return false;
+    if (renderer_->target && renderer_->width == static_cast<UINT>(width) &&
+        renderer_->height == static_cast<UINT>(height) && renderer_->dpi == dpi_) {
+        return true;
+    }
+
+    ReleaseIconBitmaps();
+    renderer_->ReleaseTarget();
+
+    Microsoft::WRL::ComPtr<IWICBitmap> wic_bitmap;
+    if (FAILED(renderer_->wic_factory->CreateBitmap(
+            static_cast<UINT>(width), static_cast<UINT>(height),
+            GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnDemand, &wic_bitmap))) {
+        return false;
+    }
+
+    const D2D1_RENDER_TARGET_PROPERTIES properties = D2D1::RenderTargetProperties(
+        D2D1_RENDER_TARGET_TYPE_DEFAULT,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+        static_cast<float>(dpi_), static_cast<float>(dpi_));
+
+    Microsoft::WRL::ComPtr<ID2D1RenderTarget> target;
+    if (FAILED(renderer_->d2d_factory->CreateWicBitmapRenderTarget(wic_bitmap.Get(), properties,
+                                                                   &target))) {
+        return false;
+    }
+    target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+
+    BITMAPINFO dib_info{};
+    dib_info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    dib_info.bmiHeader.biWidth = width;
+    dib_info.bmiHeader.biHeight = -height;
+    dib_info.bmiHeader.biPlanes = 1;
+    dib_info.bmiHeader.biBitCount = 32;
+    dib_info.bmiHeader.biCompression = BI_RGB;
+
+    void* bits = nullptr;
+    HBITMAP dib = CreateDIBSection(nullptr, &dib_info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!dib || !bits) {
+        if (dib) DeleteObject(dib);
+        return false;
+    }
+    HDC dib_dc = CreateCompatibleDC(nullptr);
+    if (!dib_dc) {
+        DeleteObject(dib);
+        return false;
+    }
+    SelectObject(dib_dc, dib);
+
+    renderer_->wic_bitmap = wic_bitmap;
+    renderer_->target = target;
+    renderer_->dib = dib;
+    renderer_->dib_dc = dib_dc;
+    renderer_->dib_bits = bits;
+    renderer_->width = static_cast<UINT>(width);
+    renderer_->height = static_cast<UINT>(height);
+    renderer_->dpi = dpi_;
+    ++renderer_->generation;
+    return true;
+}
+
+void GroupWindow::ReleaseTarget() {
+    if (!renderer_) return;
+    ReleaseIconBitmaps();
+    renderer_->ReleaseTarget();
+}
+
 void GroupWindow::Render() {
     if (!hwnd_) return;
 
     const int width = S(kCardW + kShadow * 2);
     const int height = S(kCardH + kShadow * 2);
-    Bitmap bitmap(width, height, PixelFormat32bppARGB);
-    Graphics graphics(&bitmap);
-    graphics.SetSmoothingMode(SmoothingModeAntiAlias);
-    graphics.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
-    graphics.SetPixelOffsetMode(PixelOffsetModeHalf);
-    graphics.Clear(Color(0, 0, 0, 0));
-    graphics.ScaleTransform(TotalScale(), TotalScale());
+    if (!EnsureTarget(width, height)) return;
 
-    const RectF card(static_cast<REAL>(kShadow), static_cast<REAL>(kShadow),
-                     static_cast<REAL>(kCardW), static_cast<REAL>(kCardH));
-    GraphicsPath card_path;
-    AddRoundRect(card_path, card, static_cast<float>(kRadius));
+    ID2D1RenderTarget* target = renderer_->target.Get();
+    target->BeginDraw();
+    target->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
+    target->SetTransform(D2D1::Matrix3x2F::Scale(user_scale_, user_scale_));
 
-    for (int i = 16; i >= 1; --i) {
-        const RectF shadow_rect(card.X - i * 0.55f, card.Y + 2.0f + i * 0.8f,
-                                card.Width + i * 1.1f, card.Height + i * 1.1f);
-        GraphicsPath shadow_path;
-        AddRoundRect(shadow_path, shadow_rect, kRadius + i * 0.55f);
-        SolidBrush shadow_brush(Color(3, 0, 0, 0));
-        graphics.FillPath(&shadow_brush, &shadow_path);
+    const auto solid = [target](D2D1_COLOR_F color) {
+        Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
+        target->CreateSolidColorBrush(color, &brush);
+        return brush;
+    };
+    const auto rounded = [](const D2D1_RECT_F& rect, float radius) {
+        return D2D1::RoundedRect(rect, radius, radius);
+    };
+
+    const D2D1_RECT_F card =
+        D2D1::RectF(static_cast<float>(kShadow), static_cast<float>(kShadow),
+                    static_cast<float>(kShadow + kCardW),
+                    static_cast<float>(kShadow + kCardH));
+
+    auto shadow_brush = solid(Color(0, 0, 0, 3));
+    if (shadow_brush) {
+        for (int i = 16; i >= 1; --i) {
+            const D2D1_RECT_F shadow = D2D1::RectF(
+                card.left - i * 0.55f, card.top + 2.0f + i * 0.8f,
+                card.right + i * 0.55f, card.bottom + 2.0f + i * 0.8f + i * 1.1f);
+            target->FillRoundedRectangle(rounded(shadow, kRadius + i * 0.55f),
+                                         shadow_brush.Get());
+        }
     }
 
-    LinearGradientBrush fill(PointF(card.X, card.Y), PointF(card.X, card.GetBottom()),
-                             Color(176, 28, 30, 34), Color(204, 17, 18, 21));
-    graphics.FillPath(&fill, &card_path);
-    Pen border(Color(34, 255, 255, 255), 1.0f);
-    graphics.DrawPath(&border, &card_path);
+    D2D1_GRADIENT_STOP stops[2];
+    stops[0].position = 0.0f;
+    stops[0].color = Color(28, 30, 34, 176);
+    stops[1].position = 1.0f;
+    stops[1].color = Color(17, 18, 21, 204);
+    Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> stop_collection;
+    target->CreateGradientStopCollection(stops, 2, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP,
+                                         &stop_collection);
+    Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> card_fill;
+    if (stop_collection) {
+        target->CreateLinearGradientBrush(
+            D2D1::LinearGradientBrushProperties(
+                D2D1::Point2F(card.left, card.top), D2D1::Point2F(card.left, card.bottom)),
+            stop_collection.Get(), &card_fill);
+    }
+    if (card_fill) target->FillRoundedRectangle(rounded(card, kRadius), card_fill.Get());
 
-    const RectF canvas(card.X + 10, card.Y + kHeaderH + 4, card.Width - 20,
-                       card.Height - kHeaderH - kStatusH - 12);
-    GraphicsPath canvas_path;
-    AddRoundRect(canvas_path, canvas, 12.0f);
-    SolidBrush canvas_fill(Color(38, 0, 0, 0));
-    graphics.FillPath(&canvas_fill, &canvas_path);
-    Pen canvas_edge(Color(16, 255, 255, 255), 1.0f);
-    graphics.DrawPath(&canvas_edge, &canvas_path);
+    auto border = solid(Color(255, 255, 255, 34));
+    if (border) target->DrawRoundedRectangle(rounded(card, kRadius), border.Get(), 1.0f);
 
-    FontFamily segoe(L"Segoe UI");
-    FontFamily arial(L"Arial");
-    FontFamily* family = segoe.IsAvailable() ? &segoe : &arial;
-    Font title_font(family, 17.0f, FontStyleBold, UnitPixel);
-    Font small_font(family, 12.0f, FontStyleRegular, UnitPixel);
-    Font item_font(family, 11.5f, FontStyleRegular, UnitPixel);
-    Font footer_font(family, 10.5f, FontStyleRegular, UnitPixel);
-    SolidBrush text_brush(Color(255, 243, 243, 243));
-    SolidBrush muted_brush(Color(255, 166, 166, 166));
+    const D2D1_RECT_F canvas =
+        D2D1::RectF(card.left + 10, card.top + kHeaderH + 4, card.right - 10,
+                    card.bottom - kStatusH - 12);
+    auto canvas_fill = solid(Color(0, 0, 0, 38));
+    if (canvas_fill) {
+        target->FillRoundedRectangle(rounded(canvas, 12), canvas_fill.Get());
+    }
+    auto canvas_edge = solid(Color(255, 255, 255, 16));
+    if (canvas_edge) {
+        target->DrawRoundedRectangle(rounded(canvas, 12), canvas_edge.Get(), 1.0f);
+    }
 
-    SolidBrush accent(Color(255, 96, 205, 255));
-    graphics.FillEllipse(&accent, card.X + 20.0f, card.Y + 20.0f, 10.0f, 10.0f);
+    auto text_brush = solid(Color(243, 243, 243));
+    auto muted_brush = solid(Color(166, 166, 166));
+    auto accent = solid(Color(96, 205, 255));
+    if (accent) {
+        target->FillEllipse(
+            D2D1::Ellipse(D2D1::Point2F(card.left + 25, card.top + 25), 5.0f, 5.0f),
+            accent.Get());
+    }
 
     const std::wstring title = title_.empty() ? L"Group" : title_;
-    graphics.DrawString(title.c_str(), -1, &title_font, PointF(card.X + 40, card.Y + 13),
-                        &text_brush);
+    if (text_brush && renderer_->title_format) {
+        target->DrawText(title.c_str(), static_cast<UINT32>(title.size()),
+                         renderer_->title_format.Get(),
+                         D2D1::RectF(card.left + 40, card.top + 10, card.right - 20,
+                                     card.top + 46),
+                         text_brush.Get());
+    }
 
     wchar_t count_text[64];
     swprintf_s(count_text, L"%d item%s", static_cast<int>(items_.size()),
                items_.size() == 1 ? L"" : L"s");
-    StringFormat right;
-    right.SetAlignment(StringAlignmentFar);
-    right.SetFormatFlags(StringFormatFlagsNoWrap);
-    RectF count_rect(card.X, card.Y + 21, card.Width - 22, 20);
-    graphics.DrawString(count_text, -1, &small_font, count_rect, &right, &muted_brush);
+    const std::wstring count_string = count_text;
+    if (muted_brush && renderer_->count_format) {
+        target->DrawText(count_string.c_str(), static_cast<UINT32>(count_string.size()),
+                         renderer_->count_format.Get(),
+                         D2D1::RectF(card.left, card.top + 10, card.right - 22,
+                                     card.top + 46),
+                         muted_brush.Get());
+    }
 
     for (Item& item : items_) item.hit = RECT{};
 
@@ -691,63 +914,88 @@ void GroupWindow::Render() {
     const int shown = std::min(kMaxVisible, count - start);
 
     if (count == 0) {
-        StringFormat center;
-        center.SetAlignment(StringAlignmentCenter);
-        center.SetLineAlignment(StringAlignmentCenter);
-        RectF empty_rect(canvas.X + 12, canvas.Y, canvas.Width - 24, canvas.Height);
-        graphics.DrawString(L"Drop files or folders here", -1, &small_font, empty_rect, &center,
-                             &muted_brush);
+        const std::wstring empty = L"Drop files or folders here";
+        if (muted_brush && renderer_->empty_format) {
+            target->DrawText(empty.c_str(), static_cast<UINT32>(empty.size()),
+                             renderer_->empty_format.Get(),
+                             D2D1::RectF(canvas.left + 12, canvas.top, canvas.right - 12,
+                                         canvas.bottom),
+                             muted_brush.Get());
+        }
     } else {
-        const int grid_top = static_cast<int>(canvas.Y) + 7;
-        const int grid_left = static_cast<int>(canvas.X) + 8;
+        const float grid_top = canvas.top + 7;
+        const float grid_left = canvas.left + 8;
         const bool scrollable = total_rows > kVisibleRows;
-        const int cell_width =
-            (static_cast<int>(canvas.Width) - 16 - (scrollable ? kScrollbarSpace : 0)) / kCols;
+        const float cell_width =
+            (canvas.right - canvas.left - 16 - (scrollable ? kScrollbarSpace : 0)) / kCols;
 
         for (int i = 0; i < shown; ++i) {
             Item& item = items_[start + i];
             const int column = i % kCols;
             const int row = i / kCols;
-            const int cell_x = grid_left + column * cell_width;
-            const int cell_y = grid_top + row * kCellH;
-            RECT cell = {cell_x + 3, cell_y, cell_x + cell_width - 3, cell_y + 98};
+            const float cell_x = grid_left + column * cell_width;
+            const float cell_y = grid_top + row * kCellH;
+            const RECT cell = {static_cast<LONG>(cell_x) + 3, static_cast<LONG>(cell_y),
+                               static_cast<LONG>(cell_x + cell_width) - 3,
+                               static_cast<LONG>(cell_y) + 98};
             item.hit = cell;
 
             if (start + i == selected_ || start + i == hovered_) {
-                const BYTE alpha =
-                    static_cast<BYTE>((start + i == selected_) ? 40 : 18);
-                GraphicsPath highlight_path;
-                const RectF highlight(static_cast<REAL>(cell.left), static_cast<REAL>(cell.top),
-                                      static_cast<REAL>(cell.right - cell.left), 96.0f);
-                AddRoundRect(highlight_path, highlight, 10.0f);
-                SolidBrush highlight_brush(Color(alpha, 255, 255, 255));
-                graphics.FillPath(&highlight_brush, &highlight_path);
+                auto highlight = solid(Color(
+                    255, 255, 255, static_cast<BYTE>((start + i == selected_) ? 40 : 18)));
+                if (highlight) {
+                    target->FillRoundedRectangle(
+                        rounded(D2D1::RectF(cell_x, cell_y, cell_x + cell_width, cell_y + 96),
+                                10),
+                        highlight.Get());
+                }
             }
 
-            if (item.icon) {
-                const int icon_x = cell_x + (cell_width - kIcon) / 2;
-                graphics.DrawImage(item.icon,
-                                   RectF(static_cast<REAL>(icon_x), static_cast<REAL>(cell_y + 8),
-                                         static_cast<REAL>(kIcon), static_cast<REAL>(kIcon)));
+            if (item.icon.width > 0 && !item.icon.pixels.empty()) {
+                if (!item.d2d_icon || item.icon_generation != renderer_->generation) {
+                    if (item.d2d_icon) {
+                        item.d2d_icon->Release();
+                        item.d2d_icon = nullptr;
+                    }
+                    const D2D1_BITMAP_PROPERTIES properties = D2D1::BitmapProperties(
+                        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
+                                          D2D1_ALPHA_MODE_PREMULTIPLIED));
+                    ID2D1Bitmap* bitmap = nullptr;
+                    if (SUCCEEDED(target->CreateBitmap(
+                            D2D1::SizeU(static_cast<UINT32>(item.icon.width),
+                                        static_cast<UINT32>(item.icon.height)),
+                            item.icon.pixels.data(),
+                            static_cast<UINT32>(item.icon.width * 4), &properties, &bitmap))) {
+                        item.d2d_icon = bitmap;
+                        item.icon_generation = renderer_->generation;
+                    }
+                }
+                if (item.d2d_icon) {
+                    const float icon_x = cell_x + (cell_width - kIcon) / 2;
+                    target->DrawBitmap(
+                        item.d2d_icon,
+                        D2D1::RectF(icon_x, cell_y + 8, icon_x + kIcon, cell_y + 8 + kIcon),
+                        1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                }
             }
 
-            StringFormat label_format;
-            label_format.SetAlignment(StringAlignmentCenter);
-            label_format.SetTrimming(StringTrimmingEllipsisCharacter);
-            label_format.SetFormatFlags(StringFormatFlagsNoWrap);
-            RectF label(static_cast<REAL>(cell_x + 2), static_cast<REAL>(cell_y + 58),
-                        static_cast<REAL>(cell_width - 4), 34.0f);
-            graphics.DrawString(item.name.c_str(), -1, &item_font, label, &label_format,
-                                &text_brush);
+            if (text_brush && renderer_->item_format) {
+                target->DrawText(
+                    item.name.c_str(), static_cast<UINT32>(item.name.size()),
+                    renderer_->item_format.Get(),
+                    D2D1::RectF(cell_x + 2, cell_y + 58, cell_x + cell_width - 2,
+                                cell_y + 92),
+                    text_brush.Get());
+            }
         }
     }
 
     scrollbar_track_ = RECT{};
     scrollbar_thumb_ = RECT{};
     if (total_rows > kVisibleRows) {
-        const int track_x = static_cast<int>(canvas.GetRight()) - 10;
-        const int track_top = static_cast<int>(canvas.Y) + 8;
-        const int track_height = static_cast<int>(canvas.Height) - 16;
+        const int track_x = static_cast<int>(canvas.right) - 10;
+        const int track_top = static_cast<int>(canvas.top) + 8;
+        const int track_height = static_cast<int>(canvas.bottom - canvas.top) - 16;
         const int thumb_height =
             std::max(kScrollbarMinThumb, track_height * kVisibleRows / total_rows);
         const int travel = track_height - thumb_height;
@@ -759,69 +1007,118 @@ void GroupWindow::Render() {
         scrollbar_thumb_ =
             RECT{track_x - 5, thumb_top, track_x + 5, thumb_top + thumb_height};
 
-        GraphicsPath track_path;
-        AddRoundRect(track_path,
-                     RectF(static_cast<REAL>(track_x) - 2.0f, static_cast<REAL>(track_top),
-                           4.0f, static_cast<REAL>(track_height)),
-                     2.0f);
-        SolidBrush track_brush(Color(18, 255, 255, 255));
-        graphics.FillPath(&track_brush, &track_path);
-
-        GraphicsPath thumb_path;
-        AddRoundRect(thumb_path,
-                     RectF(static_cast<REAL>(track_x) - 2.0f, static_cast<REAL>(thumb_top),
-                           4.0f, static_cast<REAL>(thumb_height)),
-                     2.0f);
-        SolidBrush thumb_brush(Color(120, 255, 255, 255));
-        graphics.FillPath(&thumb_brush, &thumb_path);
+        auto track_brush = solid(Color(255, 255, 255, 18));
+        if (track_brush) {
+            target->FillRoundedRectangle(
+                rounded(D2D1::RectF(static_cast<float>(track_x) - 2,
+                                    static_cast<float>(track_top),
+                                    static_cast<float>(track_x) + 2,
+                                    static_cast<float>(track_top + track_height)),
+                        2),
+                track_brush.Get());
+        }
+        auto thumb_brush = solid(Color(255, 255, 255, 120));
+        if (thumb_brush) {
+            target->FillRoundedRectangle(
+                rounded(D2D1::RectF(static_cast<float>(track_x) - 2,
+                                    static_cast<float>(thumb_top),
+                                    static_cast<float>(track_x) + 2,
+                                    static_cast<float>(thumb_top + thumb_height)),
+                        2),
+                thumb_brush.Get());
+        }
     }
 
-    {
-        GraphicsState status_clip = graphics.Save();
-        graphics.SetClip(&card_path);
-        SolidBrush status_fill(Color(64, 0, 0, 0));
-        graphics.FillRectangle(&status_fill, card.X, card.GetBottom() - kStatusH, card.Width,
-                               static_cast<REAL>(kStatusH));
-        graphics.Restore(status_clip);
+    auto status_brush = solid(Color(0, 0, 0, 64));
+    if (status_brush) {
+        Microsoft::WRL::ComPtr<ID2D1PathGeometry> status_geometry;
+        Microsoft::WRL::ComPtr<ID2D1GeometrySink> sink;
+        if (SUCCEEDED(renderer_->d2d_factory->CreatePathGeometry(&status_geometry)) &&
+            SUCCEEDED(status_geometry->Open(&sink))) {
+            const float left = card.left;
+            const float right = card.right;
+            const float top = card.bottom - kStatusH;
+            const float bottom = card.bottom;
+            const float radius = kRadius;
+            sink->BeginFigure(D2D1::Point2F(left, top), D2D1_FIGURE_BEGIN_FILLED);
+            sink->AddLine(D2D1::Point2F(right, top));
+            sink->AddLine(D2D1::Point2F(right, bottom - radius));
+            sink->AddArc(D2D1::ArcSegment(
+                D2D1::Point2F(right - radius, bottom), D2D1::SizeF(radius, radius), 0.0f,
+                D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+            sink->AddLine(D2D1::Point2F(left + radius, bottom));
+            sink->AddArc(D2D1::ArcSegment(
+                D2D1::Point2F(left, bottom - radius), D2D1::SizeF(radius, radius), 0.0f,
+                D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink->Close();
+            target->FillGeometry(status_geometry.Get(), status_brush.Get());
+        }
     }
-    Pen status_edge(Color(26, 255, 255, 255), 1.0f);
-    graphics.DrawLine(&status_edge, card.X + 1, card.GetBottom() - kStatusH,
-                       card.GetRight() - 1, card.GetBottom() - kStatusH);
+    auto status_edge = solid(Color(255, 255, 255, 26));
+    if (status_edge) {
+        target->DrawLine(D2D1::Point2F(card.left + 1, card.bottom - kStatusH),
+                         D2D1::Point2F(card.right - 1, card.bottom - kStatusH),
+                         status_edge.Get(), 1.0f);
+    }
 
-    StringFormat status_left;
-    status_left.SetLineAlignment(StringAlignmentCenter);
-    RectF status_rect(card.X + 18, card.GetBottom() - kStatusH, card.Width - 36,
-                      static_cast<REAL>(kStatusH));
-    graphics.DrawString(L"Files stay on the Desktop", -1, &footer_font, status_rect, &status_left,
-                        &muted_brush);
-
-    if (count > kMaxVisible) {
+    if (muted_brush && renderer_->status_left_format) {
+        const std::wstring footer = L"Files stay on the Desktop";
+        target->DrawText(
+            footer.c_str(), static_cast<UINT32>(footer.size()),
+            renderer_->status_left_format.Get(),
+            D2D1::RectF(card.left + 18, card.bottom - kStatusH, card.right - 18, card.bottom),
+            muted_brush.Get());
+    }
+    if (count > kMaxVisible && muted_brush && renderer_->status_right_format) {
         wchar_t range[64];
         swprintf_s(range, L"%d-%d of %d", start + 1, start + shown, count);
-        StringFormat status_right;
-        status_right.SetAlignment(StringAlignmentFar);
-        status_right.SetLineAlignment(StringAlignmentCenter);
-        graphics.DrawString(range, -1, &footer_font, status_rect, &status_right, &muted_brush);
+        const std::wstring range_text = range;
+        target->DrawText(
+            range_text.c_str(), static_cast<UINT32>(range_text.size()),
+            renderer_->status_right_format.Get(),
+            D2D1::RectF(card.left + 18, card.bottom - kStatusH, card.right - 18, card.bottom),
+            muted_brush.Get());
     }
 
-    HBITMAP bitmap_handle = nullptr;
-    if (bitmap.GetHBITMAP(Color(0, 0, 0, 0), &bitmap_handle) != Ok || !bitmap_handle) return;
+    const HRESULT draw_result = target->EndDraw();
+    target->SetTransform(D2D1::Matrix3x2F::Identity());
+    if (draw_result == D2DERR_RECREATE_TARGET) {
+        ReleaseTarget();
+        return;
+    }
+    if (FAILED(draw_result)) return;
+
+    Microsoft::WRL::ComPtr<IWICBitmapLock> lock;
+    WICRect lock_rect{0, 0, static_cast<INT>(renderer_->width),
+                      static_cast<INT>(renderer_->height)};
+    if (FAILED(renderer_->wic_bitmap->Lock(&lock_rect, WICBitmapLockRead, &lock))) return;
+
+    UINT stride = 0;
+    UINT buffer_size = 0;
+    BYTE* data = nullptr;
+    if (FAILED(lock->GetStride(&stride)) ||
+        FAILED(lock->GetDataPointer(&buffer_size, &data))) {
+        return;
+    }
+
+    auto* destination = static_cast<uint8_t*>(renderer_->dib_bits);
+    const UINT row_bytes = renderer_->width * 4;
+    for (UINT y = 0; y < renderer_->height; ++y) {
+        memcpy(destination + static_cast<size_t>(y) * row_bytes,
+               data + static_cast<size_t>(y) * stride, row_bytes);
+    }
 
     RECT window_rect{};
     GetWindowRect(hwnd_, &window_rect);
     HDC screen = GetDC(nullptr);
-    HDC memory = CreateCompatibleDC(screen);
-    HGDIOBJ previous = SelectObject(memory, bitmap_handle);
-    POINT destination{window_rect.left, window_rect.top};
-    SIZE size{width, height};
+    POINT destination_point{window_rect.left, window_rect.top};
+    SIZE size{static_cast<LONG>(renderer_->width), static_cast<LONG>(renderer_->height)};
     POINT source{0, 0};
     BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-    UpdateLayeredWindow(hwnd_, screen, &destination, &size, memory, &source, 0, &blend,
-                        ULW_ALPHA);
-    SelectObject(memory, previous);
-    DeleteDC(memory);
+    UpdateLayeredWindow(hwnd_, screen, &destination_point, &size, renderer_->dib_dc, &source, 0,
+                        &blend, ULW_ALPHA);
     ReleaseDC(nullptr, screen);
-    DeleteObject(bitmap_handle);
 }
 
 void GroupWindow::ShowMenu(POINT screen) {
