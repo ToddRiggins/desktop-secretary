@@ -11,7 +11,17 @@
 </p>
 
 <p align="center">
-  <a href="#install"><strong>Install</strong></a> ·
+  <a href="https://github.com/ToddRiggins/desktop-secretary-releases/releases/latest">
+    <img alt="Download Desktop Secretary 0.3.1" src="https://img.shields.io/badge/Download-0.3.1-46d39a?style=for-the-badge">
+  </a>
+  <a href="https://github.com/ToddRiggins/desktop-secretary-releases">
+    <img alt="Releases and update feed" src="https://img.shields.io/badge/Releases%20%26%20update%20feed-desktop--secretary--releases-62cdfd?style=for-the-badge">
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/ToddRiggins/desktop-secretary-releases/releases/latest"><strong>Download</strong></a> ·
+  <a href="#install">Install</a> ·
   <a href="docs/manual.html"><strong>Manual</strong></a> ·
   <a href="#build-from-source"><strong>Build</strong></a> ·
   <a href="#how-items-move"><strong>How moves work</strong></a>
@@ -27,6 +37,19 @@ disappears and the group keeps them one click away.
 No Electron. No Godot. No runtime. A single C++20 executable using Win32,
 Direct2D, and DirectWrite.
 
+Installers and the in-app update feed live in the public
+[desktop-secretary-releases](https://github.com/ToddRiggins/desktop-secretary-releases)
+repository.
+
+## 🔗 Project links
+
+| | |
+|---|---|
+| **Source code** | https://github.com/ToddRiggins/desktop-secretary |
+| **Downloads, release notes, update feed** | https://github.com/ToddRiggins/desktop-secretary-releases |
+| **Latest download** | https://github.com/ToddRiggins/desktop-secretary-releases/releases/latest |
+| **Manual** | [docs/manual.html](docs/manual.html) |
+
 ## ✨ What it does
 
 | | |
@@ -38,14 +61,18 @@ Direct2D, and DirectWrite.
 | 🪟 **Window behavior** | Ordinary windows, not always-on-top. Other apps cover them normally. |
 | 🔍 **Crisp text** | DirectWrite on a Direct2D surface at physical pixel size, per-monitor DPI aware. |
 | 🌒 **Translucent shell** | Rounded, layered card with an inset canvas and a compact status bar. |
-| 🔄 **Built-in updates** | Check from the group or tray menu; download with a progress bar and launch the installer. |
+| 🔄 **Built-in updates** | Automatic startup check plus manual **Check for updates…** against the [public update feed](https://github.com/ToddRiggins/desktop-secretary-releases). Download progress, cancel, then install. |
 | 🔒 **Private by design** | No telemetry, no account, no cloud, and no OneDrive redirection. |
 
 ## 📦 Install
 
-1. Open **Releases** and download `DesktopSecretary-Setup-0.3.1.exe`.
+1. **[Download DesktopSecretary-Setup-0.3.1.exe](https://github.com/ToddRiggins/desktop-secretary-releases/releases/latest/download/DesktopSecretary-Setup-0.3.1.exe)**
+   from the [latest release](https://github.com/ToddRiggins/desktop-secretary-releases/releases/latest).
 2. Run it. The installer is per-user and needs no administrator rights.
 3. Launch **Desktop Secretary** from the Start menu.
+
+Release notes and older installers are listed on the
+[releases page](https://github.com/ToddRiggins/desktop-secretary-releases/releases).
 
 The installer places the app in `%LOCALAPPDATA%\Programs\Desktop Secretary`,
 adds Start-menu and optional desktop shortcuts, and registers an uninstaller in
