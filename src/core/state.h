@@ -17,6 +17,7 @@ struct GroupState {
     int height = 420;
     int active_tab = 0;
     std::vector<TabState> tabs;
+    std::vector<TabState> closed_tabs;
 };
 
 struct AppState {

@@ -137,7 +137,9 @@ AppState LoadState() {
         }
 
         const bool closed_tab = line.rfind(L"closed_tab\t", 0) == 0;
-        if (has_tab_lines && current && (closed_tab || line.rfind(L"tab\t", 0) == 0)) {
+        const bool archived_tab = line.rfind(L"archived_tab\t", 0) == 0;
+        if (has_tab_lines && current &&
+            (closed_tab || archived_tab || line.rfind(L"tab\t", 0) == 0)) {
             const std::vector<std::wstring> fields = Split(line, L'\t');
             if (fields.size() < 2) continue;
 
@@ -151,7 +153,11 @@ AppState LoadState() {
             for (size_t i = path_start; i < fields.size(); ++i) {
                 if (!fields[i].empty()) tab.paths.push_back(fields[i]);
             }
-            current->tabs.push_back(std::move(tab));
+            if (archived_tab) {
+                current->closed_tabs.push_back(std::move(tab));
+            } else {
+                current->tabs.push_back(std::move(tab));
+            }
         }
     }
 
@@ -187,6 +193,10 @@ bool SaveState(const AppState& state) {
             reserve += tab.title.size() + tab.folder.size() + 16;
             for (const std::wstring& item : tab.paths) reserve += item.size() + 1;
         }
+        for (const TabState& tab : group.closed_tabs) {
+            reserve += tab.title.size() + tab.folder.size() + 16;
+            for (const std::wstring& item : tab.paths) reserve += item.size() + 1;
+        }
     }
     for (const GroupState& group : state.closed_groups) {
         reserve += group.title.size() + 64;
@@ -204,8 +214,21 @@ bool SaveState(const AppState& state) {
     text += line;
     text += state.snap ? L"snap=1\r\n" : L"snap=0\r\n";
 
-    const auto append_group = [&text](const GroupState& group, const wchar_t* group_tag,
-                                      const wchar_t* tab_tag) {
+    const auto append_tab = [&text](const TabState& tab, const wchar_t* tag) {
+        text += tag;
+        text += L"\t";
+        text += tab.title;
+        text += L"\t";
+        text += tab.folder;
+        for (const std::wstring& item : tab.paths) {
+            text += L"\t";
+            text += item;
+        }
+        text += L"\r\n";
+    };
+
+    const auto append_group = [&](const GroupState& group, const wchar_t* group_tag,
+                                  const wchar_t* tab_tag) {
         text += group_tag;
         text += L"\t";
         text += group.title;
@@ -222,25 +245,13 @@ bool SaveState(const AppState& state) {
         text += L"\r\n";
 
         if (group.tabs.empty()) {
-            text += tab_tag;
-            text += L"\t";
-            text += group.title;
-            text += L"\r\n";
-            return;
+            TabState tab;
+            tab.title = group.title;
+            append_tab(tab, tab_tag);
+        } else {
+            for (const TabState& tab : group.tabs) append_tab(tab, tab_tag);
         }
-
-        for (const TabState& tab : group.tabs) {
-            text += tab_tag;
-            text += L"\t";
-            text += tab.title;
-            text += L"\t";
-            text += tab.folder;
-            for (const std::wstring& item : tab.paths) {
-                text += L"\t";
-                text += item;
-            }
-            text += L"\r\n";
-        }
+        for (const TabState& tab : group.closed_tabs) append_tab(tab, L"archived_tab");
     };
 
     for (const GroupState& group : state.groups) {

@@ -64,6 +64,7 @@ constexpr UINT kMenuAbout = 12;
 constexpr UINT kMenuCheckUpdates = 13;
 constexpr UINT kMenuUndo = 14;
 constexpr UINT kMenuRevealLast = 15;
+constexpr UINT kHiddenTabFirst = 5000;
 constexpr UINT kTabRename = 200;
 constexpr UINT kTabNew = 201;
 constexpr UINT kTabClose = 202;
@@ -243,22 +244,6 @@ bool IsPathInsideFolder(const std::wstring& path, const std::wstring& folder) {
     return next == L'\\' || next == L'/';
 }
 
-bool FolderHasEntries(const std::wstring& folder) {
-    if (folder.empty()) return false;
-    WIN32_FIND_DATAW data{};
-    HANDLE find = FindFirstFileW((folder + L"\\*").c_str(), &data);
-    if (find == INVALID_HANDLE_VALUE) return false;
-
-    bool any = false;
-    do {
-        if (wcscmp(data.cFileName, L".") != 0 && wcscmp(data.cFileName, L"..") != 0) {
-            any = true;
-            break;
-        }
-    } while (FindNextFileW(find, &data));
-    FindClose(find);
-    return any;
-}
 
 std::wstring GroupsRoot() {
     const std::wstring local = LocalAppDataFolder();
@@ -692,6 +677,7 @@ GroupWindow::GroupWindow(App& app, GroupState state)
       renderer_(std::make_unique<Renderer>()),
       title_(std::move(state.title)),
       pending_tabs_(std::move(state.tabs)),
+      pending_closed_tabs_(std::move(state.closed_tabs)),
       initial_active_tab_(state.active_tab),
       user_scale_(app.user_scale()),
       initial_x_(state.x),
@@ -801,6 +787,7 @@ void GroupWindow::Capture(GroupState& state) const {
         for (const Item& item : tab.items) tab_state.paths.push_back(item.path);
         state.tabs.push_back(std::move(tab_state));
     }
+    state.closed_tabs = closed_tabs_;
     if (state.tabs.empty()) {
         TabState tab_state;
         tab_state.title = title_.empty() ? L"Desktop" : title_;
@@ -912,6 +899,8 @@ void GroupWindow::LoadItems() {
         tabs_.push_back(std::move(tab));
     }
     pending_tabs_.clear();
+    closed_tabs_ = std::move(pending_closed_tabs_);
+    pending_closed_tabs_.clear();
 
     if (tabs_.empty()) {
         Tab tab;
@@ -1837,6 +1826,18 @@ void GroupWindow::ShowMenu(POINT screen) {
                                                                           : MF_GRAYED);
     AppendMenuW(menu, journal_flags, kMenuUndo, L"Undo last move");
     AppendMenuW(menu, journal_flags, kMenuRevealLast, L"Show last move destination");
+    HMENU hidden = CreatePopupMenu();
+    if (closed_tabs_.empty()) {
+        AppendMenuW(hidden, MF_STRING | MF_GRAYED, 0, L"No hidden tabs");
+    } else {
+        for (size_t i = 0; i < closed_tabs_.size(); ++i) {
+            std::wstring label = closed_tabs_[i].title;
+            if (label.empty()) label = L"Untitled tab";
+            AppendMenuW(hidden, MF_STRING,
+                        kHiddenTabFirst + static_cast<UINT>(i), label.c_str());
+        }
+    }
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(hidden), L"Reopen hidden tab");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 
     HMENU fonts = CreatePopupMenu();
@@ -1866,6 +1867,11 @@ void GroupWindow::ShowMenu(POINT screen) {
                                         0, hwnd_, nullptr);
     DestroyMenu(menu);
 
+    if (command >= kHiddenTabFirst &&
+        command < kHiddenTabFirst + closed_tabs_.size()) {
+        ReopenClosedTab(static_cast<int>(command - kHiddenTabFirst));
+        return;
+    }
     if (app_.HandleGroupsMenuCommand(command)) return;
 
     switch (command) {
@@ -1933,7 +1939,7 @@ void GroupWindow::ShowTabMenu(POINT screen, int index) {
     AppendMenuW(menu, MF_STRING, kTabRename, L"Rename tab...");
     AppendMenuW(menu, MF_STRING, kTabNew, L"New tab");
     AppendMenuW(menu, MF_STRING | (tabs_.size() > 1 ? MF_ENABLED : MF_GRAYED), kTabClose,
-                L"Close tab");
+                L"Hide tab");
 
     SetForegroundWindow(hwnd_);
     const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y,
@@ -1977,23 +1983,27 @@ void GroupWindow::RenameTab(int index) {
 }
 
 void GroupWindow::CloseTab(int index) {
-    if (index < 0 || index >= static_cast<int>(tabs_.size()) || tabs_.size() <= 1) return;
+    if (index < 0 || index >= static_cast<int>(tabs_.size())) return;
+    if (tabs_.size() <= 1) {
+        MessageBoxW(hwnd_, L"A group must keep at least one tab.", L"Desktop Secretary",
+                    MB_OK | MB_ICONINFORMATION);
+        return;
+    }
 
     if (pending_operations_ > 0) {
         MessageBoxW(hwnd_,
                     L"A file operation is still running. Wait for it to finish before "
-                    L"closing a tab.",
+                    L"hiding a tab.",
                     L"Desktop Secretary", MB_OK | MB_ICONINFORMATION);
         return;
     }
 
-    if (!tabs_[index].items.empty() || FolderHasEntries(tabs_[index].folder)) {
-        MessageBoxW(hwnd_,
-                    L"This tab still contains files. Move them to the Desktop or empty the "
-                    L"tab folder before closing it.",
-                    L"Desktop Secretary", MB_OK | MB_ICONINFORMATION);
-        return;
-    }
+    TabState archived;
+    archived.title = tabs_[index].title;
+    archived.folder = tabs_[index].folder;
+    archived.paths.reserve(tabs_[index].items.size());
+    for (const Item& item : tabs_[index].items) archived.paths.push_back(item.path);
+    closed_tabs_.push_back(std::move(archived));
 
     const bool was_active = index == active_tab_;
     for (Item& item : tabs_[index].items) {
@@ -2008,6 +2018,61 @@ void GroupWindow::CloseTab(int index) {
     } else if (active_tab_ > index) {
         --active_tab_;
     }
+    tab_scroll_to_active_ = true;
+    selected_ = -1;
+    hovered_ = -1;
+    hovered_tab_ = -1;
+    hovered_add_ = false;
+    app_.Save();
+    Render();
+}
+
+void GroupWindow::ReopenClosedTab(int index) {
+    if (index < 0 || index >= static_cast<int>(closed_tabs_.size())) return;
+
+    TabState saved = std::move(closed_tabs_[index]);
+    Tab tab;
+    tab.title = saved.title.empty() ? L"Tab" : saved.title;
+    tab.folder = saved.folder;
+    if (!tab.folder.empty() && !IsPathInsideFolder(tab.folder, GroupsRoot())) {
+        tab.folder = CreateTabFolder();
+        needs_save_ = true;
+    }
+    if (tab.folder.empty()) {
+        tab.folder = CreateTabFolder();
+        needs_save_ = true;
+    } else if (!IsDirectory(tab.folder)) {
+        if (CreateDirectoryW(tab.folder.c_str(), nullptr) != FALSE) needs_save_ = true;
+    }
+
+    for (const std::wstring& path : saved.paths) {
+        const bool present = GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+        if (!present && CheckPath(path) == PathState::Missing) {
+            needs_save_ = true;
+            continue;
+        }
+        if (IsLooseDesktopPath(path)) {
+            needs_save_ = true;
+            continue;
+        }
+        bool duplicate = false;
+        for (const Item& item : tab.items) {
+            if (SamePath(item.path, path)) {
+                duplicate = true;
+                break;
+            }
+        }
+        if (duplicate) continue;
+        Item item;
+        item.path = path;
+        item.name = FileNameOf(path);
+        item.icon_available = present;
+        tab.items.push_back(std::move(item));
+    }
+
+    tabs_.push_back(std::move(tab));
+    closed_tabs_.erase(closed_tabs_.begin() + static_cast<ptrdiff_t>(index));
+    active_tab_ = static_cast<int>(tabs_.size()) - 1;
     tab_scroll_to_active_ = true;
     selected_ = -1;
     hovered_ = -1;

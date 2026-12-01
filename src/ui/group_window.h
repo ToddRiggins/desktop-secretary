@@ -105,6 +105,7 @@ private:
     void AddTab();
     void RenameTab(int index);
     void CloseTab(int index);
+    void ReopenClosedTab(int index);
     void SwitchTab(int index);
     void ScrollBy(int rows);
     void ScrollTabs(int delta);
@@ -137,6 +138,8 @@ private:
     std::wstring title_;
     std::vector<Tab> tabs_;
     std::vector<TabState> pending_tabs_;
+    std::vector<TabState> pending_closed_tabs_;
+    std::vector<TabState> closed_tabs_;
     bool needs_save_ = false;
     int initial_active_tab_ = 0;
     int active_tab_ = 0;
