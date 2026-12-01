@@ -37,7 +37,7 @@ Status key: `[ ]` open, `[x]` done, `[~]` in progress.
 - [x] Use disjoint group-menu ID ranges or a per-menu map; current ranges collide at 200+ open groups.
 - [x] Make autostart failure visible and verify the stored command path.
 - [x] Skip prerelease/draft releases or compare only the numeric release prefix.
-- [ ] Fail a download on read/query errors even when `Content-Length` is absent.
+- [x] Fail a download on read/query errors even when `Content-Length` is absent.
 - [ ] Route update-install exit through `Shutdown()` instead of `PostQuitMessage` directly.
 - [ ] Track Settings modality; do not blindly re-enable an owner that is still modal.
 - [ ] Fix `IEnumFORMATETC::Skip` return values.

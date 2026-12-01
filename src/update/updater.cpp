@@ -367,10 +367,23 @@ void DownloadWorker(DownloadJob* job) {
 
     while (ok && !job->cancel) {
         DWORD available = 0;
-        if (!WinHttpQueryDataAvailable(request, &available) || available == 0) break;
+        if (!WinHttpQueryDataAvailable(request, &available)) {
+            ok = false;
+            break;
+        }
+        if (available == 0) break;
+
         std::vector<char> buffer(available);
         DWORD read = 0;
-        if (!WinHttpReadData(request, buffer.data(), available, &read) || read == 0) break;
+        if (!WinHttpReadData(request, buffer.data(), available, &read)) {
+            ok = false;
+            break;
+        }
+        if (read == 0) {
+            ok = false;
+            break;
+        }
+
         DWORD written = 0;
         if (!WriteFile(file, buffer.data(), read, &written, nullptr) || written != read) {
             ok = false;
