@@ -62,6 +62,8 @@ constexpr UINT kMenuSettings = 10;
 constexpr UINT kMenuDocumentation = 11;
 constexpr UINT kMenuAbout = 12;
 constexpr UINT kMenuCheckUpdates = 13;
+constexpr UINT kMenuUndo = 14;
+constexpr UINT kMenuRevealLast = 15;
 constexpr UINT kTabRename = 200;
 constexpr UINT kTabNew = 201;
 constexpr UINT kTabClose = 202;
@@ -70,6 +72,7 @@ constexpr UINT kMenuFontFirst = 100;
 constexpr UINT kIconReadyMessage = WM_APP + 20;
 constexpr UINT kDropCompleteMessage = WM_APP + 21;
 constexpr UINT kMoveItemCompleteMessage = WM_APP + 22;
+constexpr UINT kUndoCompleteMessage = WM_APP + 23;
 
 constexpr float kFontScales[] = {0.9f, 1.0f, 1.15f, 1.3f};
 constexpr const wchar_t* kFontLabels[] = {L"Small", L"Normal", L"Large", L"Extra large"};
@@ -285,15 +288,26 @@ struct IconResult {
     IconBitmap icon;
 };
 
+struct MovedFile {
+    std::wstring source;
+    std::wstring destination;
+};
+
 struct DropResult {
     std::wstring folder;
-    std::vector<std::wstring> moved;
+    std::vector<MovedFile> moved;
     std::vector<std::wstring> failed;
 };
 
 struct MoveItemResult {
     std::wstring source;
     std::wstring destination;
+    std::wstring tab_folder;
+    bool moved = false;
+};
+
+struct UndoResult {
+    size_t index = 0;
     bool moved = false;
 };
 
@@ -986,11 +1000,11 @@ bool GroupWindow::OnPathsDropped(const std::vector<std::wstring>& paths, POINT s
                     continue;
                 }
                 if (SamePath(source, destination)) {
-                    result.moved.push_back(source);
+                    result.moved.push_back(MovedFile{source, source});
                     continue;
                 }
                 if (MoveFileExW(source.c_str(), destination.c_str(), MOVEFILE_COPY_ALLOWED)) {
-                    result.moved.push_back(destination);
+                    result.moved.push_back(MovedFile{source, destination});
                 } else {
                     result.failed.push_back(source);
                 }
@@ -1054,10 +1068,11 @@ void GroupWindow::MoveItemToDesktop(int index) {
         }
 
         const HWND target = hwnd_;
+        const std::wstring tab_folder = ActiveTab().folder;
         ++pending_operations_;
-        if (!app_.PostFileTask([target, source, desktop] {
+        if (!app_.PostFileTask([target, source, desktop, tab_folder] {
                 const std::wstring destination = UniqueDestination(desktop, source);
-                auto* result = new MoveItemResult{source, destination, false};
+                auto* result = new MoveItemResult{source, destination, tab_folder, false};
                 if (!destination.empty() &&
                     MoveFileExW(source.c_str(), destination.c_str(), MOVEFILE_COPY_ALLOWED)) {
                     result->moved = true;
@@ -1082,6 +1097,48 @@ void GroupWindow::MoveItemToDesktop(int index) {
     hovered_ = -1;
     app_.NotifyFilesMoved();
     Render();
+}
+
+void GroupWindow::UndoLastMove() {
+    if (move_journal_.empty() || pending_operations_ > 0) return;
+
+    const size_t index = move_journal_.size() - 1;
+    const MoveJournalEntry entry = move_journal_[index];
+    const HWND target = hwnd_;
+    ++pending_operations_;
+    if (!app_.PostFileTask([target, index, entry] {
+            UndoResult result;
+            result.index = index;
+            if (GetFileAttributesW(entry.destination.c_str()) != INVALID_FILE_ATTRIBUTES &&
+                GetFileAttributesW(entry.source.c_str()) == INVALID_FILE_ATTRIBUTES &&
+                MoveFileExW(entry.destination.c_str(), entry.source.c_str(),
+                            MOVEFILE_COPY_ALLOWED)) {
+                result.moved = true;
+            }
+            auto* payload = new UndoResult(std::move(result));
+            if (!PostMessageW(target, kUndoCompleteMessage, 0,
+                              reinterpret_cast<LPARAM>(payload))) {
+                delete payload;
+            }
+        })) {
+        --pending_operations_;
+        MessageBoxW(hwnd_,
+                    L"Could not start the undo operation. The last move was not changed.",
+                    L"Desktop Secretary", MB_OK | MB_ICONWARNING);
+    }
+}
+
+void GroupWindow::RevealLastMove() const {
+    if (move_journal_.empty()) return;
+    const std::wstring& destination = move_journal_.back().destination;
+    if (GetFileAttributesW(destination.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        MessageBoxW(hwnd_, L"The destination of the last move no longer exists.",
+                    L"Desktop Secretary", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    const std::wstring arguments = L"/select,\"" + destination + L"\"";
+    ShellExecuteW(hwnd_, L"open", L"explorer.exe", arguments.c_str(), nullptr,
+                  SW_SHOWNORMAL);
 }
 
 void GroupWindow::Layout() {
@@ -1775,6 +1832,11 @@ void GroupWindow::ShowMenu(POINT screen) {
     AppendMenuW(menu, item_flags, kMenuCopyPath, L"Copy path");
     AppendMenuW(menu, item_flags, kMenuReveal, L"Show in Explorer");
     AppendMenuW(menu, item_flags, kMenuMoveDesktop, L"Move to Desktop");
+    const UINT journal_flags =
+        MF_STRING | ((!move_journal_.empty() && pending_operations_ == 0) ? MF_ENABLED
+                                                                          : MF_GRAYED);
+    AppendMenuW(menu, journal_flags, kMenuUndo, L"Undo last move");
+    AppendMenuW(menu, journal_flags, kMenuRevealLast, L"Show last move destination");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 
     HMENU fonts = CreatePopupMenu();
@@ -1818,6 +1880,12 @@ void GroupWindow::ShowMenu(POINT screen) {
         break;
     case kMenuMoveDesktop:
         MoveItemToDesktop(hit);
+        break;
+    case kMenuUndo:
+        UndoLastMove();
+        break;
+    case kMenuRevealLast:
+        RevealLastMove();
         break;
     case kMenuNewTab:
         AddTab();
@@ -2388,6 +2456,44 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         }
         return DefWindowProcW(hwnd_, message, wparam, lparam);
 
+    case kUndoCompleteMessage: {
+        auto* result = reinterpret_cast<UndoResult*>(lparam);
+        if (!result) return 0;
+        if (pending_operations_ > 0) --pending_operations_;
+
+        if (!result->moved) {
+            MessageBoxW(hwnd_,
+                        L"Could not undo the last move. The destination file may be missing "
+                        L"or the original path may now be occupied.",
+                        L"Desktop Secretary", MB_OK | MB_ICONWARNING);
+            delete result;
+            return 0;
+        }
+
+        if (result->index < move_journal_.size()) {
+            const MoveJournalEntry entry = move_journal_[result->index];
+            if (entry.restore_to_tab) {
+                const int target = FindTabByFolder(entry.tab_folder);
+                if (target >= 0) {
+                    AddItemPathToTab(tabs_[target], entry.source);
+                    active_tab_ = target;
+                    tab_scroll_to_active_ = true;
+                } else {
+                    MessageBoxW(hwnd_,
+                                L"The move was undone, but its tab is no longer open.",
+                                L"Desktop Secretary", MB_OK | MB_ICONINFORMATION);
+                }
+            } else {
+                PruneMissingItems();
+            }
+            move_journal_.erase(move_journal_.begin() + static_cast<ptrdiff_t>(result->index));
+            app_.NotifyFilesMoved();
+            Render();
+        }
+        delete result;
+        return 0;
+    }
+
     case kIconReadyMessage: {
         auto* result = reinterpret_cast<IconResult*>(lparam);
         if (!result) return 0;
@@ -2429,8 +2535,12 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             hovered_ = -1;
             hovered_tab_ = target_index;
             hovered_add_ = false;
-            for (const std::wstring& path : result->moved) {
-                AddItemPathToTab(tabs_[target_index], path);
+            for (const MovedFile& file : result->moved) {
+                AddItemPathToTab(tabs_[target_index], file.destination);
+                if (!SamePath(file.source, file.destination)) {
+                    move_journal_.push_back(
+                        MoveJournalEntry{file.source, file.destination, result->folder, false});
+                }
             }
         }
 
@@ -2468,6 +2578,10 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             }
             selected_ = -1;
             hovered_ = -1;
+            if (!SamePath(result->source, result->destination)) {
+                move_journal_.push_back(MoveJournalEntry{result->source, result->destination,
+                                                         result->tab_folder, true});
+            }
             app_.NotifyFilesMoved();
             Render();
         } else {

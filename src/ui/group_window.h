@@ -65,6 +65,13 @@ private:
         int start_row = 0;
     };
 
+    struct MoveJournalEntry {
+        std::wstring source;
+        std::wstring destination;
+        std::wstring tab_folder;
+        bool restore_to_tab = false;
+    };
+
     std::vector<Item>& Items() { return tabs_[active_tab_].items; }
     const std::vector<Item>& Items() const { return tabs_[active_tab_].items; }
     Tab& ActiveTab() { return tabs_[active_tab_]; }
@@ -79,6 +86,8 @@ private:
     void AddItemPathToTab(Tab& tab, const std::wstring& path);
     void AddItemPath(const std::wstring& path);
     void MoveItemToDesktop(int index);
+    void UndoLastMove();
+    void RevealLastMove() const;
     int FindTabByFolder(const std::wstring& folder) const;
 
     bool EnsureTarget(int width, int height);
@@ -166,4 +175,5 @@ private:
     POINT press_point_{};
     bool item_drag_armed_ = false;
     int pending_operations_ = 0;
+    std::vector<MoveJournalEntry> move_journal_;
 };
