@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cwchar>
 #include <string>
@@ -35,6 +36,8 @@ constexpr int kVisibleRows = 3;
 constexpr int kMaxVisible = kCols * kVisibleRows;
 constexpr int kIcon = 44;
 constexpr int kCellH = 102;
+constexpr int kScrollbarSpace = 14;
+constexpr int kScrollbarMinThumb = 28;
 
 constexpr UINT kMenuOpen = 1;
 constexpr UINT kMenuCopyPath = 2;
@@ -68,6 +71,102 @@ void AddRoundRect(GraphicsPath& path, const RectF& rect, float radius) {
                 90.0f);
     path.AddArc(rect.X, rect.GetBottom() - diameter, diameter, diameter, 90.0f, 90.0f);
     path.CloseFigure();
+}
+
+Gdiplus::Bitmap* IconToBitmap(HICON icon) {
+    if (!icon) return nullptr;
+
+    ICONINFO info{};
+    if (!GetIconInfo(icon, &info)) return nullptr;
+
+    Gdiplus::Bitmap* result = nullptr;
+    BITMAP color_info{};
+    if (info.hbmColor && GetObjectW(info.hbmColor, sizeof(color_info), &color_info) != 0) {
+        const int width = color_info.bmWidth;
+        const int height = color_info.bmHeight;
+        if (width > 0 && height > 0) {
+            BITMAPINFO dib{};
+            dib.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+            dib.bmiHeader.biWidth = width;
+            dib.bmiHeader.biHeight = -height;
+            dib.bmiHeader.biPlanes = 1;
+            dib.bmiHeader.biBitCount = 32;
+            dib.bmiHeader.biCompression = BI_RGB;
+
+            std::vector<uint32_t> pixels(static_cast<size_t>(width) * height);
+            HDC dc = CreateCompatibleDC(nullptr);
+            if (dc) {
+                HGDIOBJ old = SelectObject(dc, info.hbmColor);
+                const int lines = GetDIBits(dc, info.hbmColor, 0, height, pixels.data(), &dib,
+                                            DIB_RGB_COLORS);
+                SelectObject(dc, old);
+
+                std::vector<uint8_t> mask;
+                int mask_stride = 0;
+                if (info.hbmMask) {
+                    mask_stride = ((width + 31) / 32) * 4;
+                    mask.resize(static_cast<size_t>(mask_stride) * height);
+                    BITMAPINFO mask_dib = dib;
+                    mask_dib.bmiHeader.biBitCount = 1;
+                    mask_dib.bmiHeader.biSizeImage = 0;
+                    HGDIOBJ old_mask = SelectObject(dc, info.hbmMask);
+                    if (GetDIBits(dc, info.hbmMask, 0, height, mask.data(), &mask_dib,
+                                  DIB_RGB_COLORS) != height) {
+                        mask.clear();
+                    }
+                    SelectObject(dc, old_mask);
+                }
+                DeleteDC(dc);
+
+                if (lines == height) {
+                    bool has_alpha = false;
+                    for (uint32_t pixel : pixels) {
+                        if ((pixel >> 24) != 0) {
+                            has_alpha = true;
+                            break;
+                        }
+                    }
+
+                    result = new Gdiplus::Bitmap(width, height, PixelFormat32bppARGB);
+                    Gdiplus::BitmapData data{};
+                    Gdiplus::Rect rect(0, 0, width, height);
+                    if (result->LockBits(&rect, Gdiplus::ImageLockModeWrite,
+                                         PixelFormat32bppARGB, &data) == Gdiplus::Ok) {
+                        for (int y = 0; y < height; ++y) {
+                            auto* row = reinterpret_cast<uint8_t*>(data.Scan0) +
+                                        static_cast<size_t>(y) * data.Stride;
+                            for (int x = 0; x < width; ++x) {
+                                const uint32_t pixel =
+                                    pixels[static_cast<size_t>(y) * width + x];
+                                uint32_t alpha = has_alpha ? ((pixel >> 24) & 0xFF) : 255;
+                                if (!mask.empty()) {
+                                    const uint8_t bits =
+                                        mask[static_cast<size_t>(y) * mask_stride + x / 8];
+                                    if ((bits & (0x80 >> (x % 8))) != 0) alpha = 0;
+                                }
+                                row[x * 4 + 0] = static_cast<uint8_t>(pixel & 0xFF);
+                                row[x * 4 + 1] = static_cast<uint8_t>((pixel >> 8) & 0xFF);
+                                row[x * 4 + 2] = static_cast<uint8_t>((pixel >> 16) & 0xFF);
+                                row[x * 4 + 3] = static_cast<uint8_t>(alpha);
+                            }
+                        }
+                        result->UnlockBits(&data);
+                    } else {
+                        delete result;
+                        result = nullptr;
+                    }
+                }
+            }
+        }
+    }
+
+    if (info.hbmColor) DeleteObject(info.hbmColor);
+    if (info.hbmMask) DeleteObject(info.hbmMask);
+    return result;
+}
+
+bool Contains(const RECT& rect, int x, int y) {
+    return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
 }
 
 }  // namespace
@@ -293,7 +392,6 @@ bool GroupWindow::Create(HINSTANCE instance) {
 void GroupWindow::Show() {
     if (!hwnd_) return;
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
-    SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
 void GroupWindow::Destroy() {
@@ -320,34 +418,37 @@ int GroupWindow::S(int value) const {
     return static_cast<int>(std::lround(static_cast<float>(value) * TotalScale()));
 }
 
-HICON GroupWindow::LoadItemIcon(const std::wstring& path) const {
+Gdiplus::Bitmap* GroupWindow::LoadItemIcon(const std::wstring& path) const {
+    HICON handle = nullptr;
     SHFILEINFOW info{};
     if (SHGetFileInfoW(path.c_str(), 0, &info, sizeof(info), SHGFI_SYSICONINDEX)) {
         IImageList* images = nullptr;
         if (SUCCEEDED(SHGetImageList(SHIL_EXTRALARGE, __uuidof(IImageList),
                                      reinterpret_cast<void**>(&images))) &&
             images) {
-            HICON icon = nullptr;
-            if (SUCCEEDED(images->GetIcon(info.iIcon, ILD_TRANSPARENT, &icon)) && icon) {
-                images->Release();
-                return icon;
-            }
+            if (FAILED(images->GetIcon(info.iIcon, ILD_TRANSPARENT, &handle))) handle = nullptr;
             images->Release();
         }
     }
 
-    SHFILEINFOW fallback{};
-    if (SHGetFileInfoW(path.c_str(), 0, &fallback, sizeof(fallback),
-                       SHGFI_ICON | SHGFI_LARGEICON)) {
-        return fallback.hIcon;
+    if (!handle) {
+        SHFILEINFOW fallback{};
+        if (SHGetFileInfoW(path.c_str(), 0, &fallback, sizeof(fallback),
+                           SHGFI_ICON | SHGFI_LARGEICON)) {
+            handle = fallback.hIcon;
+        }
     }
-    return nullptr;
+    if (!handle) return nullptr;
+
+    Gdiplus::Bitmap* bitmap = IconToBitmap(handle);
+    DestroyIcon(handle);
+    return bitmap;
 }
 
 void GroupWindow::DestroyIcons() {
     for (Item& item : items_) {
         if (item.icon) {
-            DestroyIcon(item.icon);
+            delete item.icon;
             item.icon = nullptr;
         }
     }
@@ -414,7 +515,7 @@ void GroupWindow::OnPathsDropped(const std::vector<std::wstring>& paths) {
 
 void GroupWindow::RemoveItem(int index) {
     if (index < 0 || index >= static_cast<int>(items_.size())) return;
-    if (items_[index].icon) DestroyIcon(items_[index].icon);
+    delete items_[index].icon;
     items_.erase(items_.begin() + index);
     selected_ = -1;
     hovered_ = -1;
@@ -499,10 +600,13 @@ void GroupWindow::RevealItem(int index) const {
     ShellExecuteW(hwnd_, L"open", L"explorer.exe", arguments.c_str(), nullptr, SW_SHOWNORMAL);
 }
 
+int GroupWindow::MaxStartRow() const {
+    const int total_rows = (static_cast<int>(items_.size()) + kCols - 1) / kCols;
+    return std::max(0, total_rows - kVisibleRows);
+}
+
 void GroupWindow::ScrollBy(int rows) {
-    const int total_rows =
-        (static_cast<int>(items_.size()) + kCols - 1) / kCols;
-    const int max_start = std::max(0, total_rows - kVisibleRows);
+    const int max_start = MaxStartRow();
     const int next = std::clamp(start_row_ + rows, 0, max_start);
     if (next == start_row_) return;
     start_row_ = next;
@@ -596,7 +700,9 @@ void GroupWindow::Render() {
     } else {
         const int grid_top = static_cast<int>(canvas.Y) + 7;
         const int grid_left = static_cast<int>(canvas.X) + 8;
-        const int cell_width = (static_cast<int>(canvas.Width) - 16) / kCols;
+        const bool scrollable = total_rows > kVisibleRows;
+        const int cell_width =
+            (static_cast<int>(canvas.Width) - 16 - (scrollable ? kScrollbarSpace : 0)) / kCols;
 
         for (int i = 0; i < shown; ++i) {
             Item& item = items_[start + i];
@@ -619,15 +725,10 @@ void GroupWindow::Render() {
             }
 
             if (item.icon) {
-                Bitmap* icon = Bitmap::FromHICON(item.icon);
-                if (icon) {
-                    const int icon_x = cell_x + (cell_width - kIcon) / 2;
-                    graphics.DrawImage(icon, RectF(static_cast<REAL>(icon_x),
-                                                   static_cast<REAL>(cell_y + 8),
-                                                   static_cast<REAL>(kIcon),
-                                                   static_cast<REAL>(kIcon)));
-                    delete icon;
-                }
+                const int icon_x = cell_x + (cell_width - kIcon) / 2;
+                graphics.DrawImage(item.icon,
+                                   RectF(static_cast<REAL>(icon_x), static_cast<REAL>(cell_y + 8),
+                                         static_cast<REAL>(kIcon), static_cast<REAL>(kIcon)));
             }
 
             StringFormat label_format;
@@ -639,6 +740,40 @@ void GroupWindow::Render() {
             graphics.DrawString(item.name.c_str(), -1, &item_font, label, &label_format,
                                 &text_brush);
         }
+    }
+
+    scrollbar_track_ = RECT{};
+    scrollbar_thumb_ = RECT{};
+    if (total_rows > kVisibleRows) {
+        const int track_x = static_cast<int>(canvas.GetRight()) - 10;
+        const int track_top = static_cast<int>(canvas.Y) + 8;
+        const int track_height = static_cast<int>(canvas.Height) - 16;
+        const int thumb_height =
+            std::max(kScrollbarMinThumb, track_height * kVisibleRows / total_rows);
+        const int travel = track_height - thumb_height;
+        const int thumb_top =
+            track_top + (max_start > 0 ? travel * start_row_ / max_start : 0);
+
+        scrollbar_track_ =
+            RECT{track_x - 5, track_top, track_x + 5, track_top + track_height};
+        scrollbar_thumb_ =
+            RECT{track_x - 5, thumb_top, track_x + 5, thumb_top + thumb_height};
+
+        GraphicsPath track_path;
+        AddRoundRect(track_path,
+                     RectF(static_cast<REAL>(track_x) - 2.0f, static_cast<REAL>(track_top),
+                           4.0f, static_cast<REAL>(track_height)),
+                     2.0f);
+        SolidBrush track_brush(Color(18, 255, 255, 255));
+        graphics.FillPath(&track_brush, &track_path);
+
+        GraphicsPath thumb_path;
+        AddRoundRect(thumb_path,
+                     RectF(static_cast<REAL>(track_x) - 2.0f, static_cast<REAL>(thumb_top),
+                           4.0f, static_cast<REAL>(thumb_height)),
+                     2.0f);
+        SolidBrush thumb_brush(Color(120, 255, 255, 255));
+        graphics.FillPath(&thumb_brush, &thumb_path);
     }
 
     {
@@ -806,6 +941,16 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         const float scale = TotalScale();
         const int x = static_cast<int>(std::lround(static_cast<double>(GET_X_LPARAM(lparam)) / scale));
         const int y = static_cast<int>(std::lround(static_cast<double>(GET_Y_LPARAM(lparam)) / scale));
+        if (Contains(scrollbar_thumb_, x, y)) {
+            dragging_scroll_ = true;
+            scroll_drag_offset_ = y - scrollbar_thumb_.top;
+            SetCapture(hwnd_);
+            return 0;
+        }
+        if (Contains(scrollbar_track_, x, y)) {
+            ScrollBy(y < scrollbar_thumb_.top ? -kVisibleRows : kVisibleRows);
+            return 0;
+        }
         const int hit = HitItem(x, y);
         if (hit >= 0) {
             selected_ = hit;
@@ -820,6 +965,26 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
     }
 
     case WM_MOUSEMOVE:
+        if (dragging_scroll_) {
+            const float scale = TotalScale();
+            const int y =
+                static_cast<int>(std::lround(static_cast<double>(GET_Y_LPARAM(lparam)) / scale));
+            const int track_height = scrollbar_track_.bottom - scrollbar_track_.top;
+            const int thumb_height = scrollbar_thumb_.bottom - scrollbar_thumb_.top;
+            const int travel = track_height - thumb_height;
+            if (travel > 0) {
+                const int max_start = MaxStartRow();
+                const int top = y - scroll_drag_offset_ - scrollbar_track_.top;
+                const int start = std::clamp(
+                    static_cast<int>(std::lround(static_cast<double>(top) * max_start / travel)),
+                    0, max_start);
+                if (start != start_row_) {
+                    start_row_ = start;
+                    Render();
+                }
+            }
+            return 0;
+        }
         if (dragging_) {
             POINT point{};
             GetCursorPos(&point);
@@ -857,6 +1022,11 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return 0;
 
     case WM_LBUTTONUP:
+        if (dragging_scroll_) {
+            dragging_scroll_ = false;
+            ReleaseCapture();
+            return 0;
+        }
         if (dragging_) {
             dragging_ = false;
             ReleaseCapture();
@@ -865,6 +1035,9 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return 0;
 
     case WM_CAPTURECHANGED:
+        if (dragging_scroll_) {
+            dragging_scroll_ = false;
+        }
         if (dragging_) {
             dragging_ = false;
             app_.Save();

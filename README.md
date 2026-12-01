@@ -15,8 +15,10 @@ retired on 2026-12-01; this repository is the C++ rewrite.
 - Double-click an item to open it. Double-click the group title (or use the
   right-click menu) to rename the group. The menu also has Open, Copy path, Show
   in Explorer, Remove from group, Font size, New group, Close group, and Exit.
-- One inset canvas holds all items; the mouse wheel scrolls groups with more than
-  twelve visible items.
+- One inset canvas holds all items. Groups scroll vertically with the mouse
+  wheel and an Explorer-style scrollbar (drag the thumb or click the track).
+- Groups are ordinary windows, not always-on-top: other applications cover
+  them normally.
 - Group position, contents, and font size are saved to
   `%APPDATA%\Desktop Secretary\state.ini`.
 - A tray icon offers New group, Show all groups, Font size, and Exit.

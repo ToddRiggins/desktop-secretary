@@ -9,6 +9,9 @@
 #include "ui/drop_target.h"
 
 class App;
+namespace Gdiplus {
+class Bitmap;
+}
 
 class GroupWindow final : public IDropSink {
 public:
@@ -28,7 +31,7 @@ private:
     struct Item {
         std::wstring path;
         std::wstring name;
-        HICON icon = nullptr;
+        Gdiplus::Bitmap* icon = nullptr;
         RECT hit{};
     };
 
@@ -37,7 +40,7 @@ private:
 
     void LoadItems();
     void DestroyIcons();
-    HICON LoadItemIcon(const std::wstring& path) const;
+    Gdiplus::Bitmap* LoadItemIcon(const std::wstring& path) const;
     void AddPaths(const std::vector<std::wstring>& paths);
     void RemoveItem(int index);
 
@@ -51,6 +54,7 @@ private:
     void ShowMenu(POINT screen);
     void Rename();
     void ScrollBy(int rows);
+    int MaxStartRow() const;
     float TotalScale() const;
     int S(int value) const;
 
@@ -67,6 +71,10 @@ private:
     int selected_ = -1;
     int hovered_ = -1;
     int start_row_ = 0;
+    RECT scrollbar_track_{};
+    RECT scrollbar_thumb_{};
+    bool dragging_scroll_ = false;
+    int scroll_drag_offset_ = 0;
     bool tracking_ = false;
     bool dragging_ = false;
     POINT drag_cursor_{};
