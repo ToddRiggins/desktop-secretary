@@ -51,7 +51,7 @@ constexpr int kScrollbarMinThumb = 28;
 constexpr UINT kMenuOpen = 1;
 constexpr UINT kMenuCopyPath = 2;
 constexpr UINT kMenuReveal = 3;
-constexpr UINT kMenuRemove = 4;
+constexpr UINT kMenuMoveDesktop = 4;
 constexpr UINT kMenuNewGroup = 5;
 constexpr UINT kMenuCloseGroup = 6;
 constexpr UINT kMenuExit = 7;
@@ -805,14 +805,35 @@ void GroupWindow::PruneMissingItems() {
     Render();
 }
 
-void GroupWindow::RemoveItem(int index) {
+void GroupWindow::MoveItemToDesktop(int index) {
     std::vector<Item>& items = Items();
     if (index < 0 || index >= static_cast<int>(items.size())) return;
+
+    const std::wstring source = items[index].path;
+    if (GetFileAttributesW(source.c_str()) != INVALID_FILE_ATTRIBUTES &&
+        !IsLooseDesktopPath(source)) {
+        const std::wstring desktop = DesktopFolder();
+        if (desktop.empty()) {
+            MessageBoxW(hwnd_, L"The Desktop folder is not available.", L"Desktop Secretary",
+                        MB_OK | MB_ICONWARNING);
+            return;
+        }
+
+        const std::wstring destination = UniqueDestination(desktop, source);
+        if (destination.empty() ||
+            !MoveFileExW(source.c_str(), destination.c_str(), MOVEFILE_COPY_ALLOWED)) {
+            MessageBoxW(hwnd_,
+                        L"Could not move this item to the Desktop. It stays in the group folder.",
+                        L"Desktop Secretary", MB_OK | MB_ICONWARNING);
+            return;
+        }
+    }
+
     if (items[index].d2d_icon) items[index].d2d_icon->Release();
     items.erase(items.begin() + index);
     selected_ = -1;
     hovered_ = -1;
-    app_.Save();
+    app_.NotifyFilesMoved();
     Render();
 }
 
@@ -1359,7 +1380,7 @@ void GroupWindow::ShowMenu(POINT screen) {
     AppendMenuW(menu, item_flags, kMenuOpen, L"Open");
     AppendMenuW(menu, item_flags, kMenuCopyPath, L"Copy path");
     AppendMenuW(menu, item_flags, kMenuReveal, L"Show in Explorer");
-    AppendMenuW(menu, item_flags, kMenuRemove, L"Remove from group");
+    AppendMenuW(menu, item_flags, kMenuMoveDesktop, L"Move to Desktop");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 
     HMENU fonts = CreatePopupMenu();
@@ -1401,8 +1422,8 @@ void GroupWindow::ShowMenu(POINT screen) {
     case kMenuReveal:
         RevealItem(hit);
         break;
-    case kMenuRemove:
-        RemoveItem(hit);
+    case kMenuMoveDesktop:
+        MoveItemToDesktop(hit);
         break;
     case kMenuNewTab:
         AddTab();

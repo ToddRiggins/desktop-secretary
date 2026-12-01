@@ -68,7 +68,7 @@ private:
     void DestroyIcons();
     IconBitmap LoadItemIcon(const std::wstring& path) const;
     void AddItemPath(const std::wstring& path);
-    void RemoveItem(int index);
+    void MoveItemToDesktop(int index);
 
     bool EnsureTarget(int width, int height);
     void ReleaseTarget();
