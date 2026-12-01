@@ -143,18 +143,49 @@ std::wstring JsonString(const std::wstring& json, size_t start, const wchar_t* k
     return value;
 }
 
+bool JsonBool(const std::wstring& json, size_t start, size_t end, const wchar_t* key,
+              bool& value) {
+    const std::wstring needle = L"\"" + std::wstring(key) + L"\"";
+    size_t pos = json.find(needle, start);
+    if (pos == std::wstring::npos || pos >= end) return false;
+    pos = json.find(L':', pos + needle.size());
+    if (pos == std::wstring::npos || pos >= end) return false;
+    ++pos;
+    while (pos < end && (json[pos] == L' ' || json[pos] == L'\t' || json[pos] == L'\r' ||
+                          json[pos] == L'\n')) {
+        ++pos;
+    }
+    if (pos + 4 <= end && json.compare(pos, 4, L"true") == 0) {
+        value = true;
+        return true;
+    }
+    if (pos + 5 <= end && json.compare(pos, 5, L"false") == 0) {
+        value = false;
+        return true;
+    }
+    return false;
+}
+
 std::vector<int> VersionParts(std::wstring text) {
     std::vector<int> parts;
+    const size_t first_digit = text.find_first_of(L"0123456789");
+    if (first_digit == std::wstring::npos) return {0, 0, 0};
+
     int value = 0;
     bool in_number = false;
-    for (wchar_t c : text) {
+    for (size_t i = first_digit; i < text.size(); ++i) {
+        const wchar_t c = text[i];
         if (c >= L'0' && c <= L'9') {
             value = value * 10 + (c - L'0');
             in_number = true;
-        } else if (in_number) {
-            parts.push_back(value);
-            value = 0;
-            in_number = false;
+        } else if (c == L'.') {
+            if (in_number) {
+                parts.push_back(value);
+                value = 0;
+                in_number = false;
+            }
+        } else {
+            break;
         }
     }
     if (in_number) parts.push_back(value);
@@ -192,6 +223,17 @@ UpdateCheck QueryLatestRelease(const std::atomic<bool>* cancel = nullptr) {
         const std::wstring tag = JsonString(json, pos, L"tag_name");
         size_t next = json.find(L"\"tag_name\"", pos + 10);
         if (next == std::wstring::npos) next = json.size();
+
+        bool draft = false;
+        bool prerelease = false;
+        if (JsonBool(json, pos, next, L"draft", draft) && draft) {
+            pos = next;
+            continue;
+        }
+        if (JsonBool(json, pos, next, L"prerelease", prerelease) && prerelease) {
+            pos = next;
+            continue;
+        }
 
         const size_t assets = json.find(L"\"assets\"", pos);
         if (assets != std::wstring::npos && assets < next) {
