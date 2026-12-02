@@ -1196,9 +1196,9 @@ LRESULT App::HandleHost(UINT message, WPARAM wparam, LPARAM lparam) {
         return 0;
 
     case WM_DISPLAYCHANGE:
-        for (const std::unique_ptr<GroupWindow>& group : groups_) {
-            if (group->hwnd()) group->EnsureVisible();
-        }
+        // Leave group coordinates untouched across transient display changes
+        // (driver updates, resolution changes, monitor handoff). "Show all groups"
+        // is the explicit recovery action when a group is off-screen.
         return 0;
 
     case kUpdateAvailableMessage: {
