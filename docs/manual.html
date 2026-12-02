@@ -109,7 +109,7 @@
     <p class="sub">A native Windows organizer built from small, translucent group windows.
       Drop real files into a tab, drag them back out, and let the desktop stay clean.</p>
     <div class="chips">
-      <span class="chip"><strong>Version</strong> 0.6.18</span>
+      <span class="chip"><strong>Version</strong> 0.6.19</span>
       <span class="chip"><strong>Windows</strong> 10 / 11 x64</span>
       <span class="chip"><strong>Rendering</strong> Direct2D + DirectWrite</span>
       <span class="chip"><strong>License</strong> MIT</span>
@@ -127,7 +127,7 @@
 
   <h2>Install</h2>
   <p>Open the <a href="https://toddriggins.github.io/desktop-secretary-releases/">download page</a> and download
-    <code>DesktopSecretary-Setup-0.6.18.exe</code>, then run it. The installer is per-user and does not require
+    <code>DesktopSecretary-Setup-0.6.19.exe</code>, then run it. The installer is per-user and does not require
     administrator rights.</p>
   <p>It installs to <code>%LOCALAPPDATA%\Programs\Desktop Secretary</code>, adds a Start
     menu shortcut, and creates an uninstaller in Windows Settings → Apps.</p>
@@ -150,6 +150,7 @@
     <tr><td>Add a tab</td><td>Right-click a tab → <em>New tab</em>; give it a name.</td></tr>
     <tr><td>Rename a tab</td><td>Double-click the tab, or right-click → <em>Rename tab…</em>.</td></tr>
     <tr><td>Change tab color</td><td>Right-click the tab → <em>Tab color</em>, then pick a palette color, <em>Custom color…</em>, or <em>Default</em>. Dark colors use light text with a black shadow.</td></tr>
+    <tr><td>Change tab view</td><td>Each tab keeps its own view: Large icons, Medium icons, Small icons, List, or Details. In icons view, <kbd>Ctrl</kbd>+mouse wheel changes the icon size.</td><td>Right-click the tab or empty card area → <em>View</em> → choose a mode. The choice is saved with the tab.</td></tr>
     <tr><td>Reorder tabs</td><td>Drag a tab onto another tab. The tab strip scrolls with chevrons when it overflows.</td></tr>
     <tr><td>Hide a tab</td><td>Middle-click it, or right-click → <em>Hide tab</em>. The tab is removed from the strip, but its folder and files remain and it can be restored with <em>Reopen hidden tab</em>. The last tab cannot be hidden.</td></tr>
     <tr><td>Remove a tab</td><td>Right-click → <em>Remove tab...</em> moves its files and folders to the Desktop, then removes the tab permanently. The last tab cannot be removed; use <em>Remove group...</em> instead.</td></tr>
@@ -239,6 +240,7 @@
   <h3>Group menu (empty card area)</h3>
   <table>
     <tr><th>Selection</th><th>What it does</th><th>How to use it</th></tr>
+    <tr><td>View</td><td>Changes the active tab's view: Large icons, Medium icons, Small icons, List, or Details. The choice is saved with the tab.</td><td>Right-click the card → <em>View</em> → choose a mode. <kbd>Ctrl</kbd>+mouse wheel changes icon size in icons view.</td></tr>
     <tr><td>Sort by</td><td>Changes the display order of the current tab: Name, Date modified, Date created, Date accessed, Type, or Size. Choose Ascending or Descending for direction. Folders always stay before files, matching Windows Explorer.</td><td>Right-click the card → <em>Sort by</em> → choose a field, then choose <em>Ascending</em> or <em>Descending</em>. The choice is saved with the tab.</td></tr>
     <tr><td>Filter…</td><td>Shows only items whose names contain the text you type; matching ignores case.</td><td>Right-click the card → <em>Filter…</em>, enter text, and press Enter. Clear it with <em>Clear filter</em>.</td></tr>
     <tr><td>Clear filter</td><td>Removes the current tab's filter and shows all items again.</td><td>Right-click the card → <em>Clear filter</em>. Available only when a filter is active.</td></tr>
@@ -283,6 +285,7 @@
     <tr><td>Import folder as tab…</td><td>Adds an existing folder as a tab without copying its contents.</td><td>Right-click the tab → <em>Import folder as tab…</em>, choose the folder, and confirm.</td></tr>
     <tr><td>Hide tab</td><td>Removes the tab from the strip while preserving its folder, files, and color in the hidden-tab list.</td><td>Right-click the tab → <em>Hide tab</em>, or middle-click it. If it is the last tab, the app keeps one tab open.</td></tr>
     <tr><td>Remove tab…</td><td>Moves every file and folder from that tab's backing folder to the Desktop, then removes the tab. Files are moved, not deleted.</td><td>Right-click the tab → <em>Remove tab...</em>, review the warning, and confirm. The last tab cannot be removed; use Remove group instead. If any move fails, the tab is kept.</td></tr>
+    <tr><td>View</td><td>Changes that tab's icons size or switches it to List or Details.</td><td>Right-click the tab → <em>View</em> → choose a mode. <kbd>Ctrl</kbd>+mouse wheel changes icon size in icons view.</td></tr>
     <tr><td>Tab color</td><td>Opens the color palette for that tab.</td><td>Right-click the tab → <em>Tab color</em> → choose a palette color, <em>Default</em>, or <em>Custom color…</em>.</td></tr>
   </table>
 
@@ -357,7 +360,7 @@ build\Release\DesktopSecretary.exe</pre>
   </ul>
 
   <div class="footer">
-    Desktop Secretary 0.6.18 · MIT License · Built with Win32, Direct2D, and DirectWrite.
+    Desktop Secretary 0.6.19 · MIT License · Built with Win32, Direct2D, and DirectWrite.
   </div>
 </div>
 </body>

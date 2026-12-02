@@ -56,6 +56,28 @@ constexpr int kCellW = 96;
 constexpr int kCellH = 88;
 constexpr int kCellContentH = 84;
 constexpr int kIcon = 40;
+constexpr int kRowH = 30;
+constexpr int kDetailsHeaderH = 24;
+constexpr int kSmallRowIcon = 20;
+
+struct ViewMetrics {
+    int cell_width = 96;
+    int cell_height = 88;
+    int icon = 40;
+    int text_top = 48;
+    int content_height = 84;
+};
+
+ViewMetrics IconMetricsFor(int scale) {
+    switch (std::clamp(scale, 0, 2)) {
+    case 0:
+        return ViewMetrics{72, 68, 24, 30, 64};
+    case 2:
+        return ViewMetrics{128, 116, 64, 72, 112};
+    default:
+        return ViewMetrics{96, 88, 40, 48, 84};
+    }
+}
 constexpr float kTabMinW = 72.0f;
 constexpr float kTabArrowW = 18.0f;
 constexpr int kScrollbarSpace = 14;
@@ -83,6 +105,11 @@ constexpr UINT kMenuSortCreated = 30;
 constexpr UINT kMenuSortAccessed = 31;
 constexpr UINT kMenuSortAscending = 32;
 constexpr UINT kMenuSortDescending = 33;
+constexpr UINT kMenuViewSmall = 40;
+constexpr UINT kMenuViewMedium = 41;
+constexpr UINT kMenuViewLarge = 42;
+constexpr UINT kMenuViewList = 43;
+constexpr UINT kMenuViewDetails = 44;
 constexpr UINT kMenuFilter = 21;
 constexpr UINT kMenuClearFilter = 22;
 constexpr UINT kMenuLockGroup = 23;
@@ -268,6 +295,20 @@ std::wstring FormatByteSize(unsigned long long bytes) {
     } else {
         swprintf_s(buffer, L"%.1f %s", value, units[unit]);
     }
+    return buffer;
+}
+
+std::wstring FormatFileTime(const FILETIME& file_time) {
+    if (file_time.dwLowDateTime == 0 && file_time.dwHighDateTime == 0) return L"-";
+    FILETIME local{};
+    SYSTEMTIME system{};
+    if (!FileTimeToLocalFileTime(&file_time, &local) ||
+        !FileTimeToSystemTime(&local, &system)) {
+        return L"-";
+    }
+    wchar_t buffer[32];
+    swprintf_s(buffer, L"%04u-%02u-%02u %02u:%02u", system.wYear, system.wMonth,
+               system.wDay, system.wHour, system.wMinute);
     return buffer;
 }
 
@@ -642,6 +683,10 @@ struct Renderer {
     Microsoft::WRL::ComPtr<IDWriteTextFormat> item_format;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> tab_format;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> empty_format;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> list_format;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> detail_header_format;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> detail_column_format;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> detail_right_format;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> status_left_format;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> status_right_format;
     Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> card_fill;
@@ -721,6 +766,35 @@ struct Renderer {
                 empty_format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             }
         }
+        if (!list_format) {
+            list_format = make_format(11.5f, DWRITE_FONT_WEIGHT_NORMAL);
+            if (list_format) {
+                list_format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                list_format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                list_format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            }
+        }
+        if (!detail_header_format) {
+            detail_header_format = make_format(10.5f, DWRITE_FONT_WEIGHT_NORMAL);
+            if (detail_header_format) {
+                detail_header_format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                detail_header_format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            }
+        }
+        if (!detail_column_format) {
+            detail_column_format = make_format(11.0f, DWRITE_FONT_WEIGHT_NORMAL);
+            if (detail_column_format) {
+                detail_column_format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                detail_column_format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            }
+        }
+        if (!detail_right_format) {
+            detail_right_format = make_format(11.0f, DWRITE_FONT_WEIGHT_NORMAL);
+            if (detail_right_format) {
+                detail_right_format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+                detail_right_format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            }
+        }
         if (!status_left_format) {
             status_left_format = make_format(10.5f, DWRITE_FONT_WEIGHT_NORMAL);
             if (status_left_format) {
@@ -736,8 +810,9 @@ struct Renderer {
             }
         }
 
-        return item_format && tab_format && empty_format && status_left_format &&
-               status_right_format;
+        return item_format && tab_format && empty_format && list_format &&
+               detail_header_format && detail_column_format && detail_right_format &&
+               status_left_format && status_right_format;
     }
 
     void ReleaseTarget() {
@@ -1099,6 +1174,8 @@ void GroupWindow::Capture(GroupState& state) const {
         tab_state.color = tab.color;
         tab_state.sort_field = static_cast<int>(tab.sort_field);
         tab_state.sort_descending = tab.sort_descending;
+        tab_state.view_mode = static_cast<int>(tab.view_mode);
+        tab_state.icon_scale = tab.icon_scale;
         tab_state.paths.reserve(tab.items.size());
         for (const Item& item : tab.items) tab_state.paths.push_back(item.path);
         state.tabs.push_back(std::move(tab_state));
@@ -1173,6 +1250,8 @@ void GroupWindow::LoadItems() {
         tab.color = pending.color;
         tab.sort_field = static_cast<SortField>(std::clamp(pending.sort_field, 0, 5));
         tab.sort_descending = pending.sort_descending;
+        tab.view_mode = static_cast<ViewMode>(std::clamp(pending.view_mode, 0, 2));
+        tab.icon_scale = std::clamp(pending.icon_scale, 0, 2);
         if (!tab.folder.empty() && !IsPathInsideFolder(tab.folder, GroupsRoot())) {
             if (!tab.imported || !IsDirectory(tab.folder)) {
                 tab.folder = CreateTabFolder();
@@ -1481,6 +1560,27 @@ void GroupWindow::ClearFilter() {
     RebuildOrder(ActiveTab());
     ActiveTab().start_row = 0;
     Render();
+}
+
+void GroupWindow::SetTabView(ViewMode mode, int icon_scale) {
+    SetTabView(active_tab_, mode, icon_scale);
+}
+
+void GroupWindow::SetTabView(int index, ViewMode mode, int icon_scale) {
+    if (index < 0 || index >= static_cast<int>(tabs_.size())) return;
+    Tab& tab = tabs_[index];
+    icon_scale = std::clamp(icon_scale, 0, 2);
+    if (tab.view_mode == mode && tab.icon_scale == icon_scale) return;
+    tab.view_mode = mode;
+    tab.icon_scale = icon_scale;
+    tab.start_row = 0;
+    app_.Save();
+    Render();
+}
+
+void GroupWindow::ChangeIconScale(int delta) {
+    if (ActiveTab().view_mode != ViewMode::Icons) return;
+    SetTabView(ViewMode::Icons, ActiveTab().icon_scale + delta);
 }
 
 void GroupWindow::SortTab(SortField field) {
@@ -1832,13 +1932,22 @@ void GroupWindow::RevealItem(int index) const {
 }
 
 int GroupWindow::Columns() const {
-    return std::clamp((card_w_ - 32) / kCellW, 3, 10);
+    if (ActiveTab().view_mode != ViewMode::Icons) return 1;
+    const ViewMetrics metrics = IconMetricsFor(ActiveTab().icon_scale);
+    return std::clamp((card_w_ - 32) / metrics.cell_width, 2, 10);
 }
 
 int GroupWindow::Rows() const {
     const int canvas_height =
         card_h_ - kHeaderH - (show_status_bar_ ? kStatusH + 14 : 14);
-    return std::max(1, canvas_height / kCellH);
+    if (ActiveTab().view_mode == ViewMode::List) {
+        return std::max(1, (canvas_height - 7) / kRowH);
+    }
+    if (ActiveTab().view_mode == ViewMode::Details) {
+        return std::max(1, (canvas_height - kDetailsHeaderH - 3) / kRowH);
+    }
+    const ViewMetrics metrics = IconMetricsFor(ActiveTab().icon_scale);
+    return std::max(1, canvas_height / metrics.cell_height);
 }
 
 int GroupWindow::MaxStartRow() const {
@@ -1900,6 +2009,7 @@ void GroupWindow::RebuildOrder(Tab& tab) {
         item.is_folder = false;
         if (GetFileAttributesExW(item.path.c_str(), GetFileExInfoStandard, &data)) {
             item.is_folder = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            item.modified = data.ftLastWriteTime;
             if (item.is_folder) {
                 // A recursive folder size survives sorting/filtering; only a
                 // fresh item (or an invalidated one) starts at zero.
@@ -1933,6 +2043,7 @@ void GroupWindow::RebuildOrder(Tab& tab) {
             item.size_loaded = false;
             item.size_pending = false;
             item.folder_modified = 0;
+            item.modified = FILETIME{};
         }
         if (!NameContains(item.name, tab.filter)) continue;
         SortEntry entry;
@@ -2495,6 +2606,7 @@ void GroupWindow::ApplyFileChanges(const std::vector<FileChange>& changes) {
                 item.name = FileNameOf(path);
                 item.icon_available = true;
                 item.is_folder = is_folder;
+                item.modified = attributes.ftLastWriteTime;
                 item.folder_modified = is_folder ? modified : 0;
                 item.size = is_folder ? 0 : file_size;
                 item.size_loaded = !is_folder;
@@ -2514,6 +2626,7 @@ void GroupWindow::ApplyFileChanges(const std::vector<FileChange>& changes) {
             const bool was_folder = item.is_folder;
             const unsigned long long old_size = item.size;
             item.is_folder = is_folder;
+            item.modified = attributes.ftLastWriteTime;
             item.folder_modified = is_folder ? modified : 0;
             if (is_folder) {
                 item.size = 0;
@@ -2944,88 +3057,196 @@ void GroupWindow::Render() {
         const float grid_top = canvas.top + 7;
         const float grid_left = canvas.left + 8;
         const bool scrollable = total_rows > rows_;
-        const float cell_width =
-            (canvas.right - canvas.left - 16 - (scrollable ? kScrollbarSpace : 0)) /
-            columns_;
 
-        for (int i = 0; i < shown; ++i) {
-            if (start + i >= static_cast<int>(order.size())) break;
-            const int item_index = order[start + i];
-            Item& item = items[item_index];
-            const int column = i % columns_;
-            const int row = i / columns_;
-            const float cell_x = grid_left + column * cell_width;
-            const float cell_y = grid_top + row * kCellH;
-            const RECT cell = {static_cast<LONG>(cell_x) + 3, static_cast<LONG>(cell_y),
-                               static_cast<LONG>(cell_x + cell_width) - 3,
-                               static_cast<LONG>(cell_y) + kCellContentH};
-            item.hit = cell;
-
-            const bool selected = IsSelectedPath(item.path);
-            if (selected || item_index == hovered_) {
-                auto highlight = solid(Color(
-                    255, 255, 255, static_cast<BYTE>(selected ? 40 : 18)));
-                if (highlight) {
-                    target->FillRoundedRectangle(
-                        rounded(D2D1::RectF(cell_x, cell_y, cell_x + cell_width,
-                                            cell_y + kCellContentH),
-                                10),
-                        highlight.Get());
-                }
-            }
-
+        const auto draw_item_icon = [&](Item& item, float x, float y, float size) {
             if (item.icon_available && item.icon.width == 0 && !item.icon_requested) {
                 item.icon_requested = true;
                 RequestIcon(item.path);
             }
-
-            if (item.icon.width > 0 && !item.icon.pixels.empty()) {
-                if (!item.d2d_icon || item.icon_generation != renderer_->generation) {
-                    if (item.d2d_icon) {
-                        item.d2d_icon->Release();
-                        item.d2d_icon = nullptr;
-                    }
-                    const D2D1_BITMAP_PROPERTIES properties = D2D1::BitmapProperties(
-                        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
-                                          D2D1_ALPHA_MODE_PREMULTIPLIED));
-                    ID2D1Bitmap* bitmap = nullptr;
-                    if (SUCCEEDED(target->CreateBitmap(
-                            D2D1::SizeU(static_cast<UINT32>(item.icon.width),
-                                        static_cast<UINT32>(item.icon.height)),
-                            item.icon.pixels.data(),
-                            static_cast<UINT32>(item.icon.width * 4), &properties, &bitmap))) {
-                        item.d2d_icon = bitmap;
-                        item.icon_generation = renderer_->generation;
-                    }
-                }
+            if (item.icon.width <= 0 || item.icon.pixels.empty()) return;
+            if (!item.d2d_icon || item.icon_generation != renderer_->generation) {
                 if (item.d2d_icon) {
-                    const float icon_x = cell_x + (cell_width - kIcon) / 2;
-                    target->DrawBitmap(
-                        item.d2d_icon,
-                        D2D1::RectF(icon_x, cell_y + 4, icon_x + kIcon, cell_y + 4 + kIcon),
-                        1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                    item.d2d_icon->Release();
+                    item.d2d_icon = nullptr;
+                }
+                const D2D1_BITMAP_PROPERTIES properties = D2D1::BitmapProperties(
+                    D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
+                                      D2D1_ALPHA_MODE_PREMULTIPLIED));
+                ID2D1Bitmap* bitmap = nullptr;
+                if (SUCCEEDED(target->CreateBitmap(
+                        D2D1::SizeU(static_cast<UINT32>(item.icon.width),
+                                    static_cast<UINT32>(item.icon.height)),
+                        item.icon.pixels.data(),
+                        static_cast<UINT32>(item.icon.width * 4), &properties, &bitmap))) {
+                    item.d2d_icon = bitmap;
+                    item.icon_generation = renderer_->generation;
                 }
             }
+            if (item.d2d_icon) {
+                target->DrawBitmap(item.d2d_icon,
+                                   D2D1::RectF(x, y, x + size, y + size), 1.0f,
+                                   D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            }
+        };
 
-            const float layout_width = std::max(0.0f, cell_width - 4.0f);
-            if (!item.text_layout || item.text_layout_width != layout_width ||
-                item.text_layout_generation != renderer_->generation) {
-                item.text_layout.Reset();
-                item.text_layout_width = layout_width;
-                item.text_layout_generation = renderer_->generation;
-                if (renderer_->item_format) {
-                    Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
-                    if (SUCCEEDED(SharedFactories().dwrite->CreateTextLayout(
-                            item.name.c_str(), static_cast<UINT32>(item.name.size()),
-                            renderer_->item_format.Get(), layout_width, 30.0f,
-                            layout.GetAddressOf()))) {
-                        item.text_layout = std::move(layout);
+        const auto draw_highlight = [&](bool selected, bool hovered,
+                                        const D2D1_RECT_F& rect) {
+            if (!selected && !hovered) return;
+            auto highlight = solid(Color(255, 255, 255,
+                                         static_cast<BYTE>(selected ? 40 : 18)));
+            if (highlight) {
+                target->FillRoundedRectangle(rounded(rect, 10), highlight.Get());
+            }
+        };
+
+        if (ActiveTab().view_mode == ViewMode::Icons) {
+            const ViewMetrics metrics = IconMetricsFor(ActiveTab().icon_scale);
+            const float cell_width =
+                (canvas.right - canvas.left - 16 - (scrollable ? kScrollbarSpace : 0)) /
+                columns_;
+            for (int i = 0; i < shown; ++i) {
+                if (start + i >= static_cast<int>(order.size())) break;
+                const int item_index = order[start + i];
+                Item& item = items[item_index];
+                const int column = i % columns_;
+                const int row = i / columns_;
+                const float cell_x = grid_left + column * cell_width;
+                const float cell_y = grid_top + row * metrics.cell_height;
+                const RECT cell = {static_cast<LONG>(cell_x) + 3,
+                                   static_cast<LONG>(cell_y),
+                                   static_cast<LONG>(cell_x + cell_width) - 3,
+                                   static_cast<LONG>(cell_y) + metrics.content_height};
+                item.hit = cell;
+                const bool selected = IsSelectedPath(item.path);
+                if (selected || item_index == hovered_) {
+                    draw_highlight(selected, item_index == hovered_,
+                                   D2D1::RectF(cell_x, cell_y, cell_x + cell_width,
+                                               cell_y + metrics.content_height));
+                }
+
+                const float icon_x = cell_x + (cell_width - metrics.icon) / 2;
+                draw_item_icon(item, icon_x, cell_y + 4,
+                               static_cast<float>(metrics.icon));
+
+                const float layout_width = std::max(0.0f, cell_width - 4.0f);
+                if (!item.text_layout || item.text_layout_width != layout_width ||
+                    item.text_layout_generation != renderer_->generation) {
+                    item.text_layout.Reset();
+                    item.text_layout_width = layout_width;
+                    item.text_layout_generation = renderer_->generation;
+                    if (renderer_->item_format) {
+                        Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
+                        if (SUCCEEDED(SharedFactories().dwrite->CreateTextLayout(
+                                item.name.c_str(), static_cast<UINT32>(item.name.size()),
+                                renderer_->item_format.Get(), layout_width, 30.0f,
+                                layout.GetAddressOf()))) {
+                            item.text_layout = std::move(layout);
+                        }
                     }
                 }
+                if (text_brush && item.text_layout) {
+                    target->DrawTextLayout(
+                        D2D1::Point2F(cell_x + 2, cell_y + metrics.text_top),
+                        item.text_layout.Get(), text_brush.Get());
+                }
             }
-            if (text_brush && item.text_layout) {
-                target->DrawTextLayout(D2D1::Point2F(cell_x + 2, cell_y + 48),
-                                       item.text_layout.Get(), text_brush.Get());
+        } else if (ActiveTab().view_mode == ViewMode::List) {
+            for (int i = 0; i < shown; ++i) {
+                if (start + i >= static_cast<int>(order.size())) break;
+                const int item_index = order[start + i];
+                Item& item = items[item_index];
+                const float row_top = grid_top + i * kRowH;
+                item.hit = RECT{static_cast<LONG>(grid_left), static_cast<LONG>(row_top),
+                                static_cast<LONG>(canvas.right - 8),
+                                static_cast<LONG>(row_top + kRowH)};
+                const bool selected = IsSelectedPath(item.path);
+                if (selected || item_index == hovered_) {
+                    draw_highlight(selected, item_index == hovered_,
+                                   D2D1::RectF(grid_left, row_top, canvas.right - 8,
+                                               row_top + kRowH));
+                }
+                draw_item_icon(item, grid_left + 3, row_top + (kRowH - kSmallRowIcon) / 2.0f,
+                               kSmallRowIcon);
+                if (text_brush && renderer_->list_format) {
+                    target->DrawText(
+                        item.name.c_str(), static_cast<UINT32>(item.name.size()),
+                        renderer_->list_format.Get(),
+                        D2D1::RectF(grid_left + 30, row_top, canvas.right - 10,
+                                    row_top + kRowH),
+                        text_brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                }
+            }
+        } else {
+            const float header_top = canvas.top + 2;
+            const float header_bottom = canvas.top + kDetailsHeaderH;
+            const float size_right = canvas.right - 10;
+            const float size_left = size_right - 70;
+            const float date_right = size_left - 10;
+            const float date_left = date_right - 106;
+            const float name_left = canvas.left + 36;
+            const float name_right = date_left - 8;
+
+            if (muted_brush && renderer_->detail_header_format) {
+                target->DrawText(L"Name", 4, renderer_->detail_header_format.Get(),
+                                 D2D1::RectF(name_left, header_top, name_right,
+                                             header_bottom),
+                                 muted_brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                target->DrawText(L"Date modified", 13, renderer_->detail_header_format.Get(),
+                                 D2D1::RectF(date_left, header_top, date_right,
+                                             header_bottom),
+                                 muted_brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                target->DrawText(L"Size", 4, renderer_->detail_header_format.Get(),
+                                 D2D1::RectF(size_left, header_top, size_right,
+                                             header_bottom),
+                                 muted_brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
+            auto header_line = solid(Color(255, 255, 255, 22));
+            if (header_line) {
+                target->DrawLine(D2D1::Point2F(canvas.left + 8, header_bottom),
+                                 D2D1::Point2F(canvas.right - 8, header_bottom),
+                                 header_line.Get(), 1.0f);
+            }
+
+            const float rows_top = canvas.top + kDetailsHeaderH + 3;
+            for (int i = 0; i < shown; ++i) {
+                if (start + i >= static_cast<int>(order.size())) break;
+                const int item_index = order[start + i];
+                Item& item = items[item_index];
+                const float row_top = rows_top + i * kRowH;
+                item.hit = RECT{static_cast<LONG>(canvas.left + 4), static_cast<LONG>(row_top),
+                                static_cast<LONG>(canvas.right - 8),
+                                static_cast<LONG>(row_top + kRowH)};
+                const bool selected = IsSelectedPath(item.path);
+                if (selected || item_index == hovered_) {
+                    draw_highlight(selected, item_index == hovered_,
+                                   D2D1::RectF(canvas.left + 4, row_top,
+                                               canvas.right - 8, row_top + kRowH));
+                }
+                draw_item_icon(item, canvas.left + 10,
+                               row_top + (kRowH - kSmallRowIcon) / 2.0f, kSmallRowIcon);
+                if (text_brush && renderer_->list_format) {
+                    target->DrawText(
+                        item.name.c_str(), static_cast<UINT32>(item.name.size()),
+                        renderer_->list_format.Get(),
+                        D2D1::RectF(name_left, row_top, name_right, row_top + kRowH),
+                        text_brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                }
+                if (text_brush && renderer_->detail_column_format) {
+                    const std::wstring modified = FormatFileTime(item.modified);
+                    target->DrawText(
+                        modified.c_str(), static_cast<UINT32>(modified.size()),
+                        renderer_->detail_column_format.Get(),
+                        D2D1::RectF(date_left, row_top, date_right, row_top + kRowH),
+                        text_brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                }
+                if (text_brush && renderer_->detail_right_format) {
+                    const std::wstring size_text = FormatByteSize(item.size);
+                    target->DrawText(
+                        size_text.c_str(), static_cast<UINT32>(size_text.size()),
+                        renderer_->detail_right_format.Get(),
+                        D2D1::RectF(size_left, row_top, size_right, row_top + kRowH),
+                        text_brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                }
             }
         }
     }
@@ -3300,6 +3521,29 @@ void GroupWindow::ShowMenu(POINT screen) {
                        ActiveTab().sort_descending ? kMenuSortDescending : kMenuSortAscending,
                        MF_BYCOMMAND);
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(sorts), L"Sort by");
+
+    HMENU views = CreatePopupMenu();
+    AppendMenuW(views, MF_STRING, kMenuViewLarge, L"Large icons");
+    AppendMenuW(views, MF_STRING, kMenuViewMedium, L"Medium icons");
+    AppendMenuW(views, MF_STRING, kMenuViewSmall, L"Small icons");
+    AppendMenuW(views, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(views, MF_STRING, kMenuViewList, L"List");
+    AppendMenuW(views, MF_STRING, kMenuViewDetails, L"Details");
+    UINT view_command = kMenuViewMedium;
+    if (ActiveTab().view_mode == ViewMode::List) {
+        view_command = kMenuViewList;
+    } else if (ActiveTab().view_mode == ViewMode::Details) {
+        view_command = kMenuViewDetails;
+    } else {
+        view_command = ActiveTab().icon_scale == 0
+                           ? kMenuViewSmall
+                           : (ActiveTab().icon_scale == 2 ? kMenuViewLarge
+                                                          : kMenuViewMedium);
+    }
+    CheckMenuRadioItem(views, kMenuViewLarge, kMenuViewDetails, view_command,
+                       MF_BYCOMMAND);
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(views), L"View");
+
     AppendMenuW(menu, MF_STRING, kMenuFilter, L"Filter...");
     AppendMenuW(menu, MF_STRING | (ActiveTab().filter.empty() ? MF_GRAYED : 0),
                 kMenuClearFilter, L"Clear filter");
@@ -3389,6 +3633,21 @@ void GroupWindow::ShowMenu(POINT screen) {
     case kMenuSortDescending:
         SetSortDirection(true);
         break;
+    case kMenuViewSmall:
+        SetTabView(ViewMode::Icons, 0);
+        break;
+    case kMenuViewMedium:
+        SetTabView(ViewMode::Icons, 1);
+        break;
+    case kMenuViewLarge:
+        SetTabView(ViewMode::Icons, 2);
+        break;
+    case kMenuViewList:
+        SetTabView(ViewMode::List, ActiveTab().icon_scale);
+        break;
+    case kMenuViewDetails:
+        SetTabView(ViewMode::Details, ActiveTab().icon_scale);
+        break;
     case kMenuFilter:
         FilterTab();
         break;
@@ -3470,6 +3729,29 @@ void GroupWindow::ShowTabMenu(POINT screen, int index) {
                 L"Hide tab");
     AppendMenuW(menu, MF_STRING, kTabRemove, L"Remove tab...");
 
+    HMENU views = CreatePopupMenu();
+    AppendMenuW(views, MF_STRING, kMenuViewLarge, L"Large icons");
+    AppendMenuW(views, MF_STRING, kMenuViewMedium, L"Medium icons");
+    AppendMenuW(views, MF_STRING, kMenuViewSmall, L"Small icons");
+    AppendMenuW(views, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(views, MF_STRING, kMenuViewList, L"List");
+    AppendMenuW(views, MF_STRING, kMenuViewDetails, L"Details");
+    const Tab& view_tab = tabs_[index];
+    UINT view_command = kMenuViewMedium;
+    if (view_tab.view_mode == ViewMode::List) {
+        view_command = kMenuViewList;
+    } else if (view_tab.view_mode == ViewMode::Details) {
+        view_command = kMenuViewDetails;
+    } else {
+        view_command = view_tab.icon_scale == 0
+                           ? kMenuViewSmall
+                           : (view_tab.icon_scale == 2 ? kMenuViewLarge
+                                                       : kMenuViewMedium);
+    }
+    CheckMenuRadioItem(views, kMenuViewLarge, kMenuViewDetails, view_command,
+                       MF_BYCOMMAND);
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(views), L"View");
+
     HMENU colors = CreatePopupMenu();
     for (size_t i = 0; i < std::size(kTabColorChoices); ++i) {
         AppendMenuW(colors, MF_OWNERDRAW, kTabColorFirst + static_cast<UINT>(i),
@@ -3485,6 +3767,26 @@ void GroupWindow::ShowTabMenu(POINT screen, int index) {
                                         0, hwnd_, nullptr);
     tab_color_menu_tab_ = -1;
     DestroyMenu(menu);
+
+    switch (command) {
+    case kMenuViewSmall:
+        SetTabView(index, ViewMode::Icons, 0);
+        return;
+    case kMenuViewMedium:
+        SetTabView(index, ViewMode::Icons, 1);
+        return;
+    case kMenuViewLarge:
+        SetTabView(index, ViewMode::Icons, 2);
+        return;
+    case kMenuViewList:
+        SetTabView(index, ViewMode::List, tabs_[index].icon_scale);
+        return;
+    case kMenuViewDetails:
+        SetTabView(index, ViewMode::Details, tabs_[index].icon_scale);
+        return;
+    default:
+        break;
+    }
 
     if (command == kTabColorCustom) {
         ChooseTabColor(index);
@@ -3561,6 +3863,8 @@ void GroupWindow::CloseTab(int index) {
     archived.color = tabs_[index].color;
     archived.sort_field = static_cast<int>(tabs_[index].sort_field);
     archived.sort_descending = tabs_[index].sort_descending;
+    archived.view_mode = static_cast<int>(tabs_[index].view_mode);
+    archived.icon_scale = tabs_[index].icon_scale;
     archived.paths.reserve(tabs_[index].items.size());
     for (const Item& item : tabs_[index].items) archived.paths.push_back(item.path);
     closed_tabs_.push_back(std::move(archived));
@@ -3703,6 +4007,8 @@ void GroupWindow::ReopenClosedTab(int index) {
     tab.color = saved.color;
     tab.sort_field = static_cast<SortField>(std::clamp(saved.sort_field, 0, 5));
     tab.sort_descending = saved.sort_descending;
+    tab.view_mode = static_cast<ViewMode>(std::clamp(saved.view_mode, 0, 2));
+    tab.icon_scale = std::clamp(saved.icon_scale, 0, 2);
     if (!tab.folder.empty() && !IsPathInsideFolder(tab.folder, GroupsRoot())) {
         if (!tab.imported || !IsDirectory(tab.folder)) {
             tab.folder = CreateTabFolder();
@@ -4272,7 +4578,11 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
     }
 
     case WM_MOUSEWHEEL:
-        ScrollBy(GET_WHEEL_DELTA_WPARAM(wparam) > 0 ? -1 : 1);
+        if (GetKeyState(VK_CONTROL) & 0x8000) {
+            ChangeIconScale(GET_WHEEL_DELTA_WPARAM(wparam) > 0 ? 1 : -1);
+        } else {
+            ScrollBy(GET_WHEEL_DELTA_WPARAM(wparam) > 0 ? -1 : 1);
+        }
         return 0;
 
     case WM_DPICHANGED: {

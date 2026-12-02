@@ -12,6 +12,8 @@ struct TabState {
     uint32_t color = 0;  // 0x00RRGGBB; 0 means default translucent white
     int sort_field = 0;  // 0 Name, 1 Modified, 2 Created, 3 Accessed, 4 Type, 5 Size
     bool sort_descending = false;
+    int view_mode = 0;  // 0 icons, 1 list, 2 details
+    int icon_scale = 1; // 0 small, 1 medium, 2 large
 };
 
 struct GroupState {

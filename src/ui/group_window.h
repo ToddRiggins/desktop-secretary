@@ -19,6 +19,12 @@ class TabWatcher;
 struct FolderSizeIndex;
 struct Renderer;
 
+enum class ViewMode {
+    Icons,
+    List,
+    Details,
+};
+
 struct FileChange {
     std::wstring tab_folder;
     std::wstring path;
@@ -74,6 +80,7 @@ private:
         ID2D1Bitmap* d2d_icon = nullptr;
         unsigned long long icon_generation = 0;
         unsigned long long size = 0;
+        FILETIME modified{};
         bool is_folder = false;
         bool size_loaded = false;
         bool size_pending = false;
@@ -95,6 +102,8 @@ private:
         std::vector<int> order;
         SortField sort_field = SortField::Name;
         bool sort_descending = false;
+        ViewMode view_mode = ViewMode::Icons;
+        int icon_scale = 1;
         unsigned long long total_size = 0;
         bool imported = false;
         uint32_t color = 0;
@@ -171,6 +180,9 @@ private:
     void ClearFilter();
     void SortTab(SortField field);
     void SetSortDirection(bool descending);
+    void SetTabView(ViewMode mode, int icon_scale);
+    void SetTabView(int index, ViewMode mode, int icon_scale);
+    void ChangeIconScale(int delta);
     bool IsSelectedPath(const std::wstring& path) const;
     void ClearSelection();
     void SelectOnly(int index);
