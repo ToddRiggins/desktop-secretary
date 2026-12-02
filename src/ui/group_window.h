@@ -76,6 +76,7 @@ private:
         std::vector<int> order;
         SortMode sort_mode = SortMode::Name;
         bool imported = false;
+        uint32_t color = 0;
     };
 
     struct MoveJournalEntry {
@@ -122,6 +123,8 @@ private:
     void ReopenClosedTab(int index);
     void ShowTabFolder(int index) const;
     void ImportFolder();
+    void SetTabColor(int index, uint32_t color);
+    void DrawTabColorItem(const DRAWITEMSTRUCT& item) const;
     void ToggleLocked();
     void ToggleRolledUp();
     void ReorderTab(int from, int to);
@@ -204,6 +207,7 @@ private:
     bool tab_drag_armed_ = false;
     bool dragging_tab_ = false;
     int tab_drag_target_ = -1;
+    int tab_color_menu_tab_ = -1;
     std::vector<RECT> tab_hits_;
     RECT add_tab_hit_{};
     RECT tab_scroll_left_hit_{};

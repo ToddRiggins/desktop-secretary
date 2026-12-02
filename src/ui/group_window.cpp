@@ -89,6 +89,30 @@ constexpr UINT kTabNew = 201;
 constexpr UINT kTabClose = 202;
 constexpr UINT kTabShowFolder = 203;
 constexpr UINT kTabImportFolder = 204;
+constexpr UINT kTabColorFirst = 300;
+
+struct TabColorChoice {
+    const wchar_t* name;
+    uint32_t color;
+};
+
+constexpr TabColorChoice kTabColorChoices[] = {
+    {L"Default", 0x000000},
+    {L"Graphite", 0x2E3440},
+    {L"Slate", 0x3B4252},
+    {L"Navy", 0x1D3557},
+    {L"Steel", 0x457B9D},
+    {L"Teal", 0x2A9D8F},
+    {L"Forest", 0x386641},
+    {L"Olive", 0x6A994E},
+    {L"Wine", 0x7F2A3C},
+    {L"Plum", 0x5E4B8B},
+    {L"Terracotta", 0xB5654B},
+    {L"Amber", 0xC98B2E},
+    {L"Sand", 0xD8C3A5},
+    {L"Rose", 0xC06C84},
+    {L"Sky", 0x6C9BCF},
+};
 constexpr UINT kMenuFontFirst = 100;
 
 constexpr UINT kIconReadyMessage = WM_APP + 20;
@@ -877,6 +901,7 @@ void GroupWindow::Capture(GroupState& state) const {
         tab_state.title = tab.title;
         tab_state.folder = tab.folder;
         tab_state.imported = tab.imported;
+        tab_state.color = tab.color;
         tab_state.paths.reserve(tab.items.size());
         for (const Item& item : tab.items) tab_state.paths.push_back(item.path);
         state.tabs.push_back(std::move(tab_state));
@@ -947,6 +972,7 @@ void GroupWindow::LoadItems() {
         tab.title = pending.title.empty() ? L"Tab" : pending.title;
         tab.folder = pending.folder;
         tab.imported = pending.imported;
+        tab.color = pending.color;
         if (!tab.folder.empty() && !IsPathInsideFolder(tab.folder, GroupsRoot())) {
             if (!tab.imported || !IsDirectory(tab.folder)) {
                 tab.folder = CreateTabFolder();
@@ -1319,6 +1345,53 @@ void GroupWindow::ImportFolder() {
     SyncTabsFromDisk();
     app_.Save();
     Render();
+}
+
+void GroupWindow::SetTabColor(int index, uint32_t color) {
+    if (index < 0 || index >= static_cast<int>(tabs_.size())) return;
+    const uint32_t normalized = color & 0xFFFFFFu;
+    if (tabs_[index].color == normalized) return;
+    tabs_[index].color = normalized;
+    app_.Save();
+    Render();
+}
+
+void GroupWindow::DrawTabColorItem(const DRAWITEMSTRUCT& item) const {
+    const auto* choice = reinterpret_cast<const TabColorChoice*>(item.itemData);
+    if (!choice) return;
+
+    const bool selected = (item.itemState & ODS_SELECTED) != 0;
+    HBRUSH background = GetSysColorBrush(selected ? COLOR_HIGHLIGHT : COLOR_MENU);
+    FillRect(item.hDC, &item.rcItem, background);
+
+    const int pad = S(8);
+    const int swatch = S(15);
+    RECT swatch_rect{item.rcItem.left + pad, item.rcItem.top + pad,
+                     item.rcItem.left + pad + swatch, item.rcItem.bottom - pad};
+    if (choice->color != 0) {
+        HBRUSH fill = CreateSolidBrush(RGB((choice->color >> 16) & 0xFF,
+                                           (choice->color >> 8) & 0xFF,
+                                           choice->color & 0xFF));
+        FillRect(item.hDC, &swatch_rect, fill);
+        DeleteObject(fill);
+    }
+    FrameRect(item.hDC, &swatch_rect, GetSysColorBrush(COLOR_WINDOWFRAME));
+
+    std::wstring label = choice->name;
+    if (tab_color_menu_tab_ >= 0 && tab_color_menu_tab_ < static_cast<int>(tabs_.size()) &&
+        tabs_[tab_color_menu_tab_].color == choice->color) {
+        label += L"  (current)";
+    }
+
+    SetBkMode(item.hDC, TRANSPARENT);
+    SetTextColor(item.hDC,
+                 GetSysColor(selected ? COLOR_HIGHLIGHTTEXT : COLOR_MENUTEXT));
+    HGDIOBJ old_font = SelectObject(item.hDC, GetStockObject(DEFAULT_GUI_FONT));
+    RECT text_rect = item.rcItem;
+    text_rect.left = swatch_rect.right + S(8);
+    DrawTextW(item.hDC, label.c_str(), -1, &text_rect,
+              DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX);
+    SelectObject(item.hDC, old_font);
 }
 
 void GroupWindow::ToggleLocked() {
@@ -2073,20 +2146,53 @@ void GroupWindow::Render() {
         const bool active = static_cast<int>(i) == active_tab_;
         const bool hovered = static_cast<int>(i) == hovered_tab_;
 
-        auto tab_fill = solid(Color(255, 255, 255, active ? 34 : (hovered ? 18 : 6)));
+        const uint32_t rgb = tabs_[i].color & 0xFFFFFFu;
+        const bool colored = rgb != 0;
+        const BYTE red = static_cast<BYTE>((rgb >> 16) & 0xFF);
+        const BYTE green = static_cast<BYTE>((rgb >> 8) & 0xFF);
+        const BYTE blue = static_cast<BYTE>(rgb & 0xFF);
+        const BYTE fill_alpha = static_cast<BYTE>(active ? 235 : (hovered ? 195 : 160));
+        auto tab_fill = colored
+                            ? solid(Color(red, green, blue, fill_alpha))
+                            : solid(Color(255, 255, 255, active ? 34 : (hovered ? 18 : 6)));
         if (tab_fill) {
             target->FillRoundedRectangle(
                 rounded(D2D1::RectF(tab_x, tab_top, tab_x + tab_w, tab_top + kTabHeight), 4),
                 tab_fill.Get());
         }
         if (renderer_->tab_format) {
+            Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> custom_ink;
             ID2D1Brush* tab_text = active ? text_brush.Get() : muted_brush.Get();
+            bool dark_text = false;
+            if (colored) {
+                const int luminance =
+                    (static_cast<int>(red) * 299 + static_cast<int>(green) * 587 +
+                     static_cast<int>(blue) * 114) /
+                    1000;
+                dark_text = luminance >= 150;
+                custom_ink = solid(dark_text ? Color(24, 27, 32, 235)
+                                             : Color(250, 250, 250, 245));
+                tab_text = custom_ink ? custom_ink.Get() : tab_text;
+            }
             if (tab_text) {
+                const D2D1_RECT_F text_rect =
+                    D2D1::RectF(tab_x + 4, tab_top, tab_x + tab_w - 4,
+                                tab_top + kTabHeight);
+                if (colored) {
+                    auto shadow = solid(Color(0, 0, 0, dark_text ? 80 : 145));
+                    if (shadow) {
+                        target->DrawText(
+                            tabs_[i].title.c_str(),
+                            static_cast<UINT32>(tabs_[i].title.size()),
+                            renderer_->tab_format.Get(),
+                            D2D1::RectF(text_rect.left + 1, text_rect.top + 1,
+                                        text_rect.right + 1, text_rect.bottom + 1),
+                            shadow.Get());
+                    }
+                }
                 target->DrawText(
                     tabs_[i].title.c_str(), static_cast<UINT32>(tabs_[i].title.size()),
-                    renderer_->tab_format.Get(),
-                    D2D1::RectF(tab_x + 4, tab_top, tab_x + tab_w - 4, tab_top + kTabHeight),
-                    tab_text);
+                    renderer_->tab_format.Get(), text_rect, tab_text);
             }
         }
         tab_x += tab_w + kTabGap;
@@ -2556,11 +2662,25 @@ void GroupWindow::ShowTabMenu(POINT screen, int index) {
     AppendMenuW(menu, MF_STRING | (tabs_.size() > 1 ? MF_ENABLED : MF_GRAYED), kTabClose,
                 L"Hide tab");
 
+    HMENU colors = CreatePopupMenu();
+    for (size_t i = 0; i < std::size(kTabColorChoices); ++i) {
+        AppendMenuW(colors, MF_OWNERDRAW, kTabColorFirst + static_cast<UINT>(i),
+                    reinterpret_cast<LPCWSTR>(&kTabColorChoices[i]));
+    }
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(colors), L"Tab color");
+
     SetForegroundWindow(hwnd_);
+    tab_color_menu_tab_ = index;
     const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y,
                                         0, hwnd_, nullptr);
+    tab_color_menu_tab_ = -1;
     DestroyMenu(menu);
 
+    if (command >= kTabColorFirst &&
+        command < kTabColorFirst + static_cast<UINT>(std::size(kTabColorChoices))) {
+        SetTabColor(index, kTabColorChoices[command - kTabColorFirst].color);
+        return;
+    }
     if (command == kTabRename) {
         RenameTab(index);
     } else if (command == kTabNew) {
@@ -2623,6 +2743,7 @@ void GroupWindow::CloseTab(int index) {
     archived.title = tabs_[index].title;
     archived.folder = tabs_[index].folder;
     archived.imported = tabs_[index].imported;
+    archived.color = tabs_[index].color;
     archived.paths.reserve(tabs_[index].items.size());
     for (const Item& item : tabs_[index].items) archived.paths.push_back(item.path);
     closed_tabs_.push_back(std::move(archived));
@@ -2659,6 +2780,7 @@ void GroupWindow::ReopenClosedTab(int index) {
     tab.title = saved.title.empty() ? L"Tab" : saved.title;
     tab.folder = saved.folder;
     tab.imported = saved.imported;
+    tab.color = saved.color;
     if (!tab.folder.empty() && !IsPathInsideFolder(tab.folder, GroupsRoot())) {
         if (!tab.imported || !IsDirectory(tab.folder)) {
             tab.folder = CreateTabFolder();
@@ -2833,6 +2955,25 @@ LRESULT CALLBACK GroupWindow::Proc(HWND window, UINT message, WPARAM wparam, LPA
 
 LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
     switch (message) {
+    case WM_MEASUREITEM: {
+        auto* measure = reinterpret_cast<MEASUREITEMSTRUCT*>(lparam);
+        if (measure && measure->CtlType == ODT_MENU) {
+            measure->itemWidth = static_cast<UINT>(S(155));
+            measure->itemHeight = static_cast<UINT>(S(24));
+            return TRUE;
+        }
+        return DefWindowProcW(hwnd_, message, wparam, lparam);
+    }
+
+    case WM_DRAWITEM: {
+        auto* item = reinterpret_cast<DRAWITEMSTRUCT*>(lparam);
+        if (item && item->CtlType == ODT_MENU) {
+            DrawTabColorItem(*item);
+            return TRUE;
+        }
+        return DefWindowProcW(hwnd_, message, wparam, lparam);
+    }
+
     case WM_NCHITTEST: {
         POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
         ScreenToClient(hwnd_, &point);

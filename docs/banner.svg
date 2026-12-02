@@ -49,13 +49,13 @@
   <g transform="translate(748 84)">
     <rect x="0" y="0" width="388" height="196" rx="18" fill="url(#card)" stroke="#ffffff" stroke-opacity=".10"/>
 
-    <!-- Flat, equal-width tabs; no accent underline. -->
-    <rect x="18" y="16" width="103" height="30" rx="4" fill="#ffffff" fill-opacity=".14"/>
-    <rect x="125" y="16" width="103" height="30" rx="4" fill="#ffffff" fill-opacity=".05"/>
+    <!-- Flat, equal-width tabs; tab colors are user-selectable. -->
+    <rect x="18" y="16" width="103" height="30" rx="4" fill="#457b9d" fill-opacity=".92"/>
+    <rect x="125" y="16" width="103" height="30" rx="4" fill="#2a9d8f" fill-opacity=".62"/>
     <rect x="232" y="16" width="103" height="30" rx="4" fill="#ffffff" fill-opacity=".05"/>
     <g font-family="Segoe UI, Arial, sans-serif" font-size="12" text-anchor="middle">
-      <text x="69.5" y="36" fill="#f2f5fb">Work</text>
-      <text x="176.5" y="36" fill="#9aa6b8">Games</text>
+      <text x="69.5" y="36" fill="#f7fbff">Work</text>
+      <text x="176.5" y="36" fill="#f7fbff">Games</text>
       <text x="283.5" y="36" fill="#9aa6b8">Archive</text>
     </g>
     <rect x="344" y="18" width="26" height="26" rx="4" fill="#ffffff" fill-opacity=".08"/>
@@ -64,40 +64,12 @@
       <line x1="357" y1="25" x2="357" y2="37"/>
     </g>
 
-    <!-- One inset canvas, 4 x 3 items. -->
+    <!-- Inset content canvas: the real app shows an empty drop target until items exist. -->
     <rect x="18" y="54" width="352" height="104" rx="10" fill="#000000" fill-opacity=".30" stroke="#ffffff" stroke-opacity=".06"/>
-
-    <g fill="#ffffff" fill-opacity=".06">
-      <rect x="26" y="62" width="80" height="28" rx="5"/>
-      <rect x="112" y="62" width="80" height="28" rx="5"/>
-      <rect x="198" y="62" width="80" height="28" rx="5"/>
-      <rect x="284" y="62" width="78" height="28" rx="5"/>
-      <rect x="26" y="96" width="80" height="28" rx="5"/>
-      <rect x="112" y="96" width="80" height="28" rx="5"/>
-      <rect x="198" y="96" width="80" height="28" rx="5"/>
-      <rect x="284" y="96" width="78" height="28" rx="5"/>
-      <rect x="26" y="130" width="80" height="20" rx="5"/>
-      <rect x="112" y="130" width="80" height="20" rx="5"/>
-      <rect x="198" y="130" width="80" height="20" rx="5"/>
-      <rect x="284" y="130" width="78" height="20" rx="5"/>
-    </g>
-    <g>
-      <rect x="38" y="68" width="16" height="13" rx="2" fill="#f4c76b"/>
-      <rect x="124" y="68" width="16" height="13" rx="2" fill="#62cdfd"/>
-      <rect x="210" y="68" width="16" height="13" rx="2" fill="#a78bfa"/>
-      <rect x="296" y="68" width="16" height="13" rx="2" fill="#46d39a"/>
-      <rect x="38" y="102" width="16" height="13" rx="2" fill="#f4c76b"/>
-      <rect x="124" y="102" width="16" height="13" rx="2" fill="#62cdfd"/>
-      <rect x="210" y="102" width="16" height="13" rx="2" fill="#a78bfa"/>
-      <rect x="296" y="102" width="16" height="13" rx="2" fill="#46d39a"/>
-      <rect x="38" y="135" width="16" height="13" rx="2" fill="#f4c76b"/>
-      <rect x="124" y="135" width="16" height="13" rx="2" fill="#62cdfd"/>
-      <rect x="210" y="135" width="16" height="13" rx="2" fill="#a78bfa"/>
-      <rect x="296" y="135" width="16" height="13" rx="2" fill="#46d39a"/>
-    </g>
+    <text x="194" y="111" text-anchor="middle" fill="#9aa6b8" font-family="Segoe UI, Arial, sans-serif" font-size="12">Drop files or folders here</text>
 
     <!-- Status bar: count on the right only. -->
     <rect x="18" y="166" width="352" height="1" fill="#ffffff" fill-opacity=".07"/>
-    <text x="362" y="184" text-anchor="end" fill="#9aa6b8" font-family="Segoe UI, Arial, sans-serif" font-size="10">1-12 of 151</text>
+    <text x="362" y="184" text-anchor="end" fill="#9aa6b8" font-family="Segoe UI, Arial, sans-serif" font-size="10">0 items</text>
   </g>
 </svg>

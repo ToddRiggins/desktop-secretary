@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -8,6 +9,7 @@ struct TabState {
     std::wstring folder;
     std::vector<std::wstring> paths;
     bool imported = false;
+    uint32_t color = 0;  // 0x00RRGGBB; 0 means default translucent white
 };
 
 struct GroupState {

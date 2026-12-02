@@ -84,14 +84,15 @@
   }
   .mock-tabs { display: flex; gap: 6px; padding: 10px 12px 0; }
   .mock-tab { flex: 1; text-align: center; padding: 8px 6px; border-radius: 6px 6px 0 0; background: rgba(255,255,255,.05); color: var(--muted); font-size: 13px; }
-  .mock-tab.on { background: rgba(255,255,255,.14); color: #fff; }
-  .mock-body { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 18px; border-top: 1px solid var(--line); }
-  .mock-item { background: rgba(255,255,255,.06); border-radius: 10px; height: 74px; }
+  .mock-tab.on { background: #457b9d; color: #fff; }
+  .mock-tab.colored { background: #2a9d8f; color: #fff; }
+  .mock-body { min-height: 210px; display: flex; align-items: center; justify-content: center; padding: 18px; border-top: 1px solid var(--line); }
+  .mock-empty { color: var(--muted); font-size: 13px; }
+  .mock-status { border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; padding: 10px 16px; text-align: right; }
   .footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); margin-top: 48px; padding-top: 18px; }
   @media (max-width: 600px) {
     h1 { font-size: 32px; }
     .hero { padding: 24px; }
-    .mock-body { grid-template-columns: repeat(2, 1fr); }
   }
 </style>
 </head>
@@ -115,7 +116,7 @@
     <p class="sub">A native Windows organizer built from small, translucent group windows.
       Drop real files into a tab, drag them back out, and let the desktop stay clean.</p>
     <div class="chips">
-      <span class="chip"><strong>Version</strong> 0.4.1</span>
+      <span class="chip"><strong>Version</strong> 0.4.2</span>
       <span class="chip"><strong>Windows</strong> 10 / 11 x64</span>
       <span class="chip"><strong>Rendering</strong> Direct2D + DirectWrite</span>
       <span class="chip"><strong>License</strong> MIT</span>
@@ -131,20 +132,18 @@
   <div class="mock" aria-hidden="true">
     <div class="mock-tabs">
       <div class="mock-tab on">Work</div>
-      <div class="mock-tab">Games</div>
+      <div class="mock-tab colored">Games</div>
       <div class="mock-tab">Archive</div>
       <div class="mock-tab" style="flex:0 0 34px">+</div>
     </div>
     <div class="mock-body">
-      <div class="mock-item"></div><div class="mock-item"></div>
-      <div class="mock-item"></div><div class="mock-item"></div>
-      <div class="mock-item"></div><div class="mock-item"></div>
-      <div class="mock-item"></div><div class="mock-item"></div>
+      <div class="mock-empty">Drop files or folders here</div>
     </div>
+    <div class="mock-status">0 items</div>
   </div>
 
   <h2>Install</h2>
-  <p>Download <code>DesktopSecretary-Setup-0.4.1.exe</code> from the repository's
+  <p>Download <code>DesktopSecretary-Setup-0.4.2.exe</code> from the repository's
     Releases page and run it. The installer is per-user and does not require
     administrator rights.</p>
   <p>It installs to <code>%LOCALAPPDATA%\Programs\Desktop Secretary</code>, adds a Start
@@ -167,7 +166,9 @@
     <tr><td>Switch tab</td><td>Click the tab.</td></tr>
     <tr><td>Add a tab</td><td>Click <strong>+</strong> or right-click → <em>New tab</em>; give it a name.</td></tr>
     <tr><td>Rename a tab</td><td>Double-click the tab, or right-click → <em>Rename tab…</em>.</td></tr>
-    <tr><td>Close a tab</td><td>Only empty tabs can be closed. Move their contents to the Desktop or empty the tab folder first; the last tab cannot be closed.</td></tr>
+    <tr><td>Change tab color</td><td>Right-click the tab → <em>Tab color</em>, then pick a palette color or <em>Default</em>. Dark colors use light text with a black shadow.</td></tr>
+    <tr><td>Reorder tabs</td><td>Drag a tab onto another tab. The tab strip scrolls with chevrons when it overflows.</td></tr>
+    <tr><td>Close a tab</td><td>Middle-click it, or right-click → <em>Hide tab</em>. Only empty tabs can be closed. The last tab cannot be closed.</td></tr>
   </table>
   <p>Each tab has a separate folder under <code>%LOCALAPPDATA%\Desktop Secretary\Groups</code>.
     The tab's name is only a label; the folder is not renamed when the tab is.</p>
@@ -204,6 +205,7 @@
     <tr><th>Option</th><th>Effect</th></tr>
     <tr><td>Font size</td><td>Small / Normal / Large / Extra large; applies to every group.</td></tr>
     <tr><td>Snap groups to edges</td><td>Aligns groups to other groups and screen edges while moving. Hold Shift to bypass snapping.</td></tr>
+    <tr><td>Snap gap</td><td>Space in pixels between snapped groups. Guide lines show the edge being used.</td></tr>
     <tr><td>Start Desktop Secretary with Windows</td><td>Adds or removes the per-user Run entry.</td></tr>
   </table>
 
@@ -213,18 +215,25 @@
     <tr><td>Open / Copy path / Show in Explorer</td><td>Standard actions for the item under the pointer.</td></tr>
     <tr><td>Move to Desktop</td><td>Moves the item from the tab's folder back to the Desktop. Name collisions get a numeric suffix.</td></tr>
     <tr><td>Font size</td><td>Scale all group text.</td></tr>
+    <tr><td>Tab color</td><td>Open the color palette for the tab under the pointer.</td></tr>
+    <tr><td>Lock group / Roll up group</td><td>Protect a group's position and size, or collapse it to its tab header.</td></tr>
+    <tr><td>Show tab folder / Import folder</td><td>Open the backing folder in Explorer, or reference an existing folder as a tab without copying files.</td></tr>
     <tr><td>New tab / New group / Hide group</td><td>Manage the window and tabs. Hiding keeps the group's tabs, folder, and files.</td></tr>
+    <tr><td>Diagnostics</td><td>Open the log, export state, restore the automatic backup, or save/restore a layout snapshot.</td></tr>
     <tr><td>Groups</td><td>Lists groups by their tab names, joined with a dot for multiple tabs. Hidden groups are suffixed with (closed); pick one to reopen it with its original tabs and files.</td></tr>
     <tr><td>Settings…</td><td>Font size, edge snapping, and Windows startup.</td></tr>
     <tr><td>Documentation</td><td>Opens this manual.</td></tr>
     <tr><td>About Desktop Secretary</td><td>Version and license information.</td></tr>
-    <tr><td>Check for updates…</td><td>Query the public release feed. If a newer version exists, download it with a progress bar and launch the installer. If the check or download fails, the dialog offers <strong>Open download page</strong>.</td></tr>
+    <tr><td>Check for updates…</td><td>Query the public release feed. Downloads are SHA-256 verified; you can skip a version. Automatic checks are cached for 24 hours. Failures offer the release page.</td></tr>
   </table>
 
   <h2>Data and privacy</h2>
   <table>
     <tr><th>Path</th><th>Contents</th></tr>
-    <tr><td><code>%APPDATA%\Desktop Secretary\state.ini</code></td><td>Group positions, sizes, tabs, active tab, font scale, snapping, and hidden groups.</td></tr>
+    <tr><td><code>%APPDATA%\Desktop Secretary\state.ini</code></td><td>Group positions, sizes, tab colors, active tabs, font scale, snapping, and hidden groups.</td></tr>
+    <tr><td><code>%APPDATA%\Desktop Secretary\state.ini.bak</code></td><td>Previous automatic state backup.</td></tr>
+    <tr><td><code>%APPDATA%\Desktop Secretary\app.log</code></td><td>Diagnostics log.</td></tr>
+    <tr><td><code>%APPDATA%\Desktop Secretary\layout.snapshot.ini</code></td><td>Layout snapshot saved from Diagnostics.</td></tr>
     <tr><td><code>%LOCALAPPDATA%\Desktop Secretary\Groups\&lt;guid&gt;</code></td><td>Files moved into tabs, one folder per tab.</td></tr>
     <tr><td><code>%LOCALAPPDATA%\Programs\Desktop Secretary</code></td><td>Installed application and this manual.</td></tr>
   </table>
@@ -262,7 +271,7 @@ build\Release\DesktopSecretary.exe</pre>
   </ul>
 
   <div class="footer">
-    Desktop Secretary 0.4.1 · MIT License · Built with Win32, Direct2D, and DirectWrite.
+    Desktop Secretary 0.4.2 · MIT License · Built with Win32, Direct2D, and DirectWrite.
   </div>
 </div>
 </body>

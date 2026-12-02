@@ -115,7 +115,8 @@ AppState ParseStateText(const std::wstring& input_text) {
 
     const bool has_tab_lines = normalized.find(L"\ntab\t") != std::wstring::npos ||
                                normalized.find(L"\nclosed_tab\t") != std::wstring::npos;
-    const bool version4 = normalized.rfind(L"v4", 0) == 0;
+    const bool version5 = normalized.rfind(L"v5", 0) == 0;
+    const bool version4 = version5 || normalized.rfind(L"v4", 0) == 0;
     const bool version3 = version4 || normalized.rfind(L"v3", 0) == 0;
     GroupState* current = nullptr;
 
@@ -127,7 +128,7 @@ AppState ParseStateText(const std::wstring& input_text) {
         start = end + 1;
         TrimLine(line);
         if (line.empty() || line == L"v1" || line == L"v2" || line == L"v3" ||
-            line == L"v4") {
+            line == L"v4" || line == L"v5") {
             continue;
         }
 
@@ -214,6 +215,13 @@ AppState ParseStateText(const std::wstring& input_text) {
                 if (fields.size() >= 4) tab.imported = _wtoi(fields[3].c_str()) != 0;
                 path_start = 4;
             }
+            if (version5) {
+                if (fields.size() >= 5) {
+                    tab.color = static_cast<uint32_t>(wcstoul(fields[4].c_str(), nullptr, 16)) &
+                                0xFFFFFFu;
+                }
+                path_start = 5;
+            }
             for (size_t i = path_start; i < fields.size(); ++i) {
                 if (!fields[i].empty()) tab.paths.push_back(fields[i]);
             }
@@ -265,7 +273,7 @@ std::wstring SerializeStateText(const AppState& state) {
 
     std::wstring text;
     text.reserve(reserve);
-    text = L"v4\r\n";
+    text = L"v5\r\n";
     wchar_t line[64];
     swprintf_s(line, L"scale=%.2f\r\n", std::clamp(state.scale, 0.8f, 1.5f));
     text += line;
@@ -286,6 +294,10 @@ std::wstring SerializeStateText(const AppState& state) {
         text += tab.folder;
         text += L"\t";
         text += tab.imported ? L"1" : L"0";
+        text += L"\t";
+        wchar_t color[8];
+        swprintf_s(color, L"%06x", tab.color & 0xFFFFFFu);
+        text += color;
         for (const std::wstring& item : tab.paths) {
             text += L"\t";
             text += item;
