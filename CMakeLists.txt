@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(DesktopSecretary VERSION 0.6.21 LANGUAGES CXX RC)
+project(DesktopSecretary VERSION 0.6.22 LANGUAGES CXX RC)
 
 add_executable(desktop-secretary WIN32
     src/main.cpp

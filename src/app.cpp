@@ -1,6 +1,7 @@
 #include "app.h"
 
 #include <commdlg.h>
+#include <commctrl.h>
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
@@ -18,6 +19,15 @@
 #include "update/updater.h"
 
 namespace {
+
+HRESULT CALLBACK AboutHyperlinkCallback(HWND, UINT notification, WPARAM, LPARAM lparam,
+                                        LONG_PTR) {
+    if (notification == TDN_HYPERLINK_CLICKED && lparam) {
+        ShellExecuteW(nullptr, L"open", reinterpret_cast<LPCWSTR>(lparam), nullptr,
+                      nullptr, SW_SHOWNORMAL);
+    }
+    return S_OK;
+}
 
 constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kGroupClosedMessage = WM_APP + 2;
@@ -1160,23 +1170,51 @@ void App::ShowDocumentation(HWND owner) const {
 }
 
 void App::ShowAbout(HWND owner) const {
-    std::wstring message = AppDisplayName();
-    message += L" ";
-    message += kAppVersion;
-    message +=
-        L"\n\nA native C++ Windows desktop organizer with tabbed groups, Direct2D "
+    std::wstring instruction = AppDisplayName();
+    instruction += L" ";
+    instruction += kAppVersion;
+
+    std::wstring content =
+        L"A native C++ Windows desktop organizer with tabbed groups, Direct2D "
         L"rendering, and app-managed group folders.\n\n"
         L"Created by: Todd Riggins\n"
-        L"Website: ExoDev.Com\n"
-        L"Home: https://toddriggins.github.io/desktop-secretary-releases/\n\n"
+        L"<a href=\"https://ExoDev.Com\">Website: ExoDev.Com</a>\n"
+        L"<a href=\"https://github.com/ToddRiggins/desktop-secretary\">"
+        L"GitHub: ToddRiggins/desktop-secretary</a>\n"
+        L"<a href=\"https://toddriggins.github.io/desktop-secretary-releases/\">"
+        L"Home: https://toddriggins.github.io/desktop-secretary-releases/</a>\n\n"
         L"MIT License. No telemetry, no cloud, no OneDrive.";
     if (IsDevelopmentBuild()) {
-        message += L"\n\nDevelopment build: settings and groups are isolated from the "
+        content += L"\n\nDevelopment build: settings and groups are isolated from the "
                    L"installed app.";
     }
-    MessageBoxW(owner, message.c_str(), L"About Desktop Secretary",
+
+    TASKDIALOG_BUTTON close_button{IDOK, L"Close"};
+    TASKDIALOGCONFIG config{};
+    config.cbSize = sizeof(config);
+    config.hwndParent = owner;
+    config.dwFlags = TDF_ENABLE_HYPERLINKS;
+    config.pszWindowTitle = L"About Desktop Secretary";
+    config.pszMainIcon = TD_INFORMATION_ICON;
+    config.pszMainInstruction = instruction.c_str();
+    config.pszContent = content.c_str();
+    config.cButtons = 1;
+    config.pButtons = &close_button;
+    config.pfCallback = AboutHyperlinkCallback;
+    if (SUCCEEDED(TaskDialogIndirect(&config, nullptr, nullptr, nullptr))) return;
+
+    std::wstring fallback = instruction +
+                            L"\n\nA native C++ Windows desktop organizer with tabbed groups, "
+                            L"Direct2D rendering, and app-managed group folders.\n\n"
+                            L"Created by: Todd Riggins\n"
+                            L"Website: https://ExoDev.Com\n"
+                            L"GitHub: https://github.com/ToddRiggins/desktop-secretary\n"
+                            L"Home: https://toddriggins.github.io/desktop-secretary-releases/\n\n"
+                            L"MIT License. No telemetry, no cloud, no OneDrive.";
+    MessageBoxW(owner, fallback.c_str(), L"About Desktop Secretary",
                 MB_OK | MB_ICONINFORMATION);
 }
+
 
 void App::CheckForUpdates(HWND owner) {
     ::CheckForUpdates(owner);
