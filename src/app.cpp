@@ -1166,6 +1166,9 @@ void App::ShowAbout(HWND owner) const {
     message +=
         L"\n\nA native C++ Windows desktop organizer with tabbed groups, Direct2D "
         L"rendering, and app-managed group folders.\n\n"
+        L"Created by: Todd Riggins\n"
+        L"Website: ExoDev.Com\n"
+        L"Home: https://toddriggins.github.io/desktop-secretary-releases/\n\n"
         L"MIT License. No telemetry, no cloud, no OneDrive.";
     if (IsDevelopmentBuild()) {
         message += L"\n\nDevelopment build: settings and groups are isolated from the "

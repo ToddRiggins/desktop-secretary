@@ -6,13 +6,13 @@
   <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%20%2F%2011-62cdfd?style=flat-square&logo=windows&logoColor=white">
   <img alt="C++20" src="https://img.shields.io/badge/C%2B%2B-20-a78bfa?style=flat-square&logo=cplusplus&logoColor=white">
   <img alt="Direct2D + DirectWrite" src="https://img.shields.io/badge/Direct2D-DirectWrite-62cdfd?style=flat-square">
-  <img alt="Version 0.6.20" src="https://img.shields.io/badge/version-0.6.20-46d39a?style=flat-square">
+  <img alt="Version 0.6.21" src="https://img.shields.io/badge/version-0.6.21-46d39a?style=flat-square">
   <img alt="MIT License" src="https://img.shields.io/badge/license-MIT-f4c76b?style=flat-square">
 </p>
 
 <p align="center">
   <a href="https://toddriggins.github.io/desktop-secretary-releases/">
-    <img alt="Download Desktop Secretary 0.6.20" src="https://img.shields.io/badge/Download-0.6.20-46d39a?style=for-the-badge">
+    <img alt="Download Desktop Secretary 0.6.21" src="https://img.shields.io/badge/Download-0.6.21-46d39a?style=for-the-badge">
   </a>
   <a href="https://github.com/ToddRiggins/desktop-secretary-releases">
     <img alt="Releases and update feed" src="https://img.shields.io/badge/Releases%20%26%20update%20feed-desktop--secretary--releases-62cdfd?style=for-the-badge">
@@ -38,7 +38,7 @@ No Electron. No Godot. No runtime. A single C++20 executable using Win32,
 Direct2D, and DirectWrite.
 
 <p align="center">
-  <img src="docs/group-preview.png" alt="Desktop Secretary group with colored Work and Games tabs and real folder and file icons" width="760">
+  <img src="docs/group-preview.png" alt="Desktop Secretary group with colored Work, Games, and Archive tabs, real files, and the current status bar" width="760">
 </p>
 
 Installers and the in-app update feed live in the public
@@ -81,7 +81,7 @@ repository.
 
 ## 📦 Install
 
-1. **[Open the download page](https://toddriggins.github.io/desktop-secretary-releases/)** and download `DesktopSecretary-Setup-0.6.20.exe`.
+1. **[Open the download page](https://toddriggins.github.io/desktop-secretary-releases/)** and download `DesktopSecretary-Setup-0.6.21.exe`.
 2. Run it. The installer is per-user and needs no administrator rights.
 3. Launch **Desktop Secretary** from the Start menu.
 
@@ -139,8 +139,7 @@ Right-click a group or the tray icon → **Settings…**
 - **Snap gap:** space in pixels between snapped groups, with guide lines while dragging.
 - **Start Desktop Secretary with Windows:** per-user Run entry.
 
-**Documentation** opens the built-in manual; **About Desktop Secretary** shows
-version and license details.
+**Documentation** opens the built-in manual; **About Desktop Secretary** shows the version, license, creator, website, and home URL.
 
 ## 🗃️ Data locations
 
@@ -175,7 +174,7 @@ the blue **Windows protected your PC** dialog. That is a reputation warning, not
 a malware detection.
 
 - To run a download: **More info → Run anyway**, or run
-  `Unblock-File -Path .\DesktopSecretary-Setup-0.6.20.exe`.
+  `Unblock-File -Path .\DesktopSecretary-Setup-0.6.21.exe`.
 - To remove the warning for distribution, sign with a code-signing certificate:
   - **EV certificate** — SmartScreen trust is immediate.
   - **OV certificate** — the publisher starts unknown and reputation builds over
@@ -213,7 +212,7 @@ Build the installer with [Inno Setup 6](https://jrsoftware.org/isinfo.php):
 ISCC.exe installer\DesktopSecretary.iss
 ```
 
-Output: `dist\DesktopSecretary-Setup-0.6.20.exe`.
+Output: `dist\DesktopSecretary-Setup-0.6.21.exe`.
 
 ## 🧱 Repository layout
 
