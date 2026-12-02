@@ -2642,15 +2642,10 @@ void GroupWindow::Render() {
         if (renderer_->tab_format) {
             Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> custom_ink;
             ID2D1Brush* tab_text = active ? text_brush.Get() : muted_brush.Get();
-            bool dark_text = false;
             if (colored) {
-                const int luminance =
-                    (static_cast<int>(red) * 299 + static_cast<int>(green) * 587 +
-                     static_cast<int>(blue) * 114) /
-                    1000;
-                dark_text = luminance >= 150;
-                custom_ink = solid(dark_text ? Color(24, 27, 32, 235)
-                                             : Color(250, 250, 250, 245));
+                // Keep colored tabs legible with white text and a dark shadow.
+                // Dark ink on a black shadow made medium-bright colors vanish.
+                custom_ink = solid(Color(250, 250, 250, 250));
                 tab_text = custom_ink ? custom_ink.Get() : tab_text;
             }
             if (tab_text) {
@@ -2658,7 +2653,7 @@ void GroupWindow::Render() {
                     D2D1::RectF(tab_x + 4, tab_top, tab_x + tab_w - 4,
                                 tab_top + kTabHeight);
                 if (colored) {
-                    auto shadow = solid(Color(0, 0, 0, dark_text ? 80 : 145));
+                    auto shadow = solid(Color(0, 0, 0, 155));
                     if (shadow) {
                         target->DrawText(
                             tabs_[i].title.c_str(),
