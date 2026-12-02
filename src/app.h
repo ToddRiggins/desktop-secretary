@@ -16,6 +16,7 @@ class GroupWindow;
 inline constexpr wchar_t kHostWindowClass[] = L"DesktopSecretaryHost";
 inline constexpr UINT kActivateMessage = WM_APP + 4;
 inline constexpr UINT kShutdownMessage = WM_APP + 5;
+inline constexpr UINT kGroupRemovedMessage = WM_APP + 8;
 
 class App {
 public:
@@ -45,6 +46,7 @@ public:
     void BeginGroupDrag(GroupWindow& moving);
     void EndGroupDrag();
     void NotifyGroupClosed(GroupWindow* group);
+    void NotifyGroupRemoved(GroupWindow* group);
     POINT SnapGroupPosition(GroupWindow& moving, int left, int top);
     void AppendGroupsMenu(HMENU menu, HWND exclude) const;
     bool HandleGroupsMenuCommand(UINT command);

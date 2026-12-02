@@ -89,12 +89,14 @@ constexpr UINT kMenuRollUp = 24;
 constexpr UINT kMenuShowTabFolder = 25;
 constexpr UINT kMenuImportFolder = 26;
 constexpr UINT kMenuDiagnostics = 27;
+constexpr UINT kMenuRemoveGroup = 28;
 constexpr UINT kHiddenTabFirst = 5000;
 constexpr UINT kTabRename = 200;
 constexpr UINT kTabNew = 201;
 constexpr UINT kTabClose = 202;
 constexpr UINT kTabShowFolder = 203;
 constexpr UINT kTabImportFolder = 204;
+constexpr UINT kTabRemove = 205;
 constexpr UINT kTabColorCustom = 299;
 constexpr UINT kTabColorFirst = 300;
 constexpr uint32_t kCustomBlackFlag = 0x01000000u;
@@ -128,6 +130,7 @@ constexpr UINT kDropCompleteMessage = WM_APP + 21;
 constexpr UINT kMoveItemCompleteMessage = WM_APP + 22;
 constexpr UINT kUndoCompleteMessage = WM_APP + 23;
 constexpr UINT kFilesChangedMessage = WM_APP + 24;
+constexpr UINT kRemoveCompleteMessage = WM_APP + 26;
 
 constexpr float kFontScales[] = {0.9f, 1.0f, 1.15f, 1.3f};
 constexpr const wchar_t* kFontLabels[] = {L"Small", L"Normal", L"Large", L"Extra large"};
@@ -345,6 +348,12 @@ struct MoveItemResult {
     bool moved = false;
 };
 
+struct RemoveResult {
+    bool group = false;
+    std::wstring tab_folder;
+    std::vector<std::wstring> failed;
+};
+
 struct UndoResult {
     size_t index = 0;
     bool moved = false;
@@ -388,6 +397,30 @@ IconBitmap LoadIconForPath(const std::wstring& path) {
 
 bool Contains(const RECT& rect, int x, int y) {
     return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+}
+
+std::vector<std::wstring> FolderEntries(const std::wstring& folder) {
+    std::vector<std::wstring> entries;
+    if (folder.empty()) return entries;
+    WIN32_FIND_DATAW data{};
+    HANDLE find = FindFirstFileW((folder + L"\\*").c_str(), &data);
+    if (find == INVALID_HANDLE_VALUE) return entries;
+    do {
+        if (wcscmp(data.cFileName, L".") == 0 || wcscmp(data.cFileName, L"..") == 0) {
+            continue;
+        }
+        entries.push_back(folder + L"\\" + data.cFileName);
+    } while (FindNextFileW(find, &data));
+    FindClose(find);
+    return entries;
+}
+
+void MoveFolderContents(const std::wstring& folder, const std::wstring& desktop,
+                        std::vector<std::wstring>& failed) {
+    for (const std::wstring& source : FolderEntries(folder)) {
+        std::wstring destination;
+        if (!MoveFileToFolder(source, desktop, destination)) failed.push_back(source);
+    }
 }
 
 }  // namespace
@@ -2670,6 +2703,7 @@ void GroupWindow::ShowMenu(POINT screen) {
     AppendMenuW(menu, MF_STRING, kMenuRollUp,
                 rolled_up_ ? L"Expand group" : L"Roll up group");
     AppendMenuW(menu, MF_STRING, kMenuCloseGroup, L"Hide group");
+    AppendMenuW(menu, MF_STRING, kMenuRemoveGroup, L"Remove group...");
     app_.AppendGroupsMenu(menu, hwnd_);
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kMenuSettings, L"Settings...");
@@ -2747,6 +2781,9 @@ void GroupWindow::ShowMenu(POINT screen) {
     case kMenuImportFolder:
         ImportFolder();
         break;
+    case kMenuRemoveGroup:
+        RemoveGroup();
+        break;
     case kMenuCloseGroup:
         if (pending_operations_ > 0) {
             MessageBoxW(hwnd_,
@@ -2793,6 +2830,7 @@ void GroupWindow::ShowTabMenu(POINT screen, int index) {
     AppendMenuW(menu, MF_STRING, kTabImportFolder, L"Import folder as tab...");
     AppendMenuW(menu, MF_STRING | (tabs_.size() > 1 ? MF_ENABLED : MF_GRAYED), kTabClose,
                 L"Hide tab");
+    AppendMenuW(menu, MF_STRING, kTabRemove, L"Remove tab...");
 
     HMENU colors = CreatePopupMenu();
     for (size_t i = 0; i < std::size(kTabColorChoices); ++i) {
@@ -2829,6 +2867,8 @@ void GroupWindow::ShowTabMenu(POINT screen, int index) {
         ImportFolder();
     } else if (command == kTabClose) {
         CloseTab(index);
+    } else if (command == kTabRemove) {
+        RemoveTab(index);
     }
 }
 
@@ -2910,6 +2950,110 @@ void GroupWindow::CloseTab(int index) {
     SyncTabsFromDisk();
     app_.Save();
     Render();
+}
+
+void GroupWindow::RemoveTab(int index) {
+    if (index < 0 || index >= static_cast<int>(tabs_.size())) return;
+    if (tabs_.size() <= 1) {
+        MessageBoxW(hwnd_,
+                    L"A group must keep at least one tab. Use Remove group to move its "
+                    L"contents to the Desktop and remove the whole group.",
+                    L"Desktop Secretary", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    if (pending_operations_ > 0) {
+        MessageBoxW(hwnd_,
+                    L"A file operation is still running. Wait for it to finish before "
+                    L"removing a tab.",
+                    L"Desktop Secretary", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+
+    const std::wstring folder = tabs_[index].folder;
+    if (MessageBoxW(hwnd_,
+                    L"Move all files and folders in this tab to the Desktop and remove the "
+                    L"tab?\n\nFiles are moved, not deleted.",
+                    L"Remove tab", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) {
+        return;
+    }
+
+    const std::wstring desktop = DesktopFolder();
+    if (desktop.empty()) {
+        MessageBoxW(hwnd_, L"The Desktop folder is not available.", L"Desktop Secretary",
+                    MB_OK | MB_ICONWARNING);
+        return;
+    }
+
+    const HWND target = hwnd_;
+    ++pending_operations_;
+    if (!app_.PostFileTask([target, folder, desktop] {
+            RemoveResult result;
+            result.tab_folder = folder;
+            MoveFolderContents(folder, desktop, result.failed);
+            auto* payload = new RemoveResult(std::move(result));
+            if (!PostMessageW(target, kRemoveCompleteMessage, 0,
+                              reinterpret_cast<LPARAM>(payload))) {
+                delete payload;
+            }
+        })) {
+        --pending_operations_;
+        MessageBoxW(hwnd_, L"Could not start removing the tab.", L"Desktop Secretary",
+                    MB_OK | MB_ICONWARNING);
+    }
+}
+
+void GroupWindow::RemoveGroup() {
+    if (pending_operations_ > 0) {
+        MessageBoxW(hwnd_,
+                    L"A file operation is still running. Wait for it to finish before "
+                    L"removing the group.",
+                    L"Desktop Secretary", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    if (MessageBoxW(hwnd_,
+                    L"Move all files and folders from this group and all its tabs to the "
+                    L"Desktop, then remove the group?\n\nFiles are moved, not deleted. "
+                    L"Hidden tabs are included.",
+                    L"Remove group", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) {
+        return;
+    }
+
+    const std::wstring desktop = DesktopFolder();
+    if (desktop.empty()) {
+        MessageBoxW(hwnd_, L"The Desktop folder is not available.", L"Desktop Secretary",
+                    MB_OK | MB_ICONWARNING);
+        return;
+    }
+
+    std::vector<std::wstring> folders;
+    const auto add_folder = [&folders](const std::wstring& folder) {
+        if (folder.empty()) return;
+        for (const std::wstring& known : folders) {
+            if (SamePath(known, folder)) return;
+        }
+        folders.push_back(folder);
+    };
+    for (const Tab& tab : tabs_) add_folder(tab.folder);
+    for (const TabState& tab : closed_tabs_) add_folder(tab.folder);
+
+    const HWND target = hwnd_;
+    ++pending_operations_;
+    if (!app_.PostFileTask([target, folders, desktop] {
+            RemoveResult result;
+            result.group = true;
+            for (const std::wstring& folder : folders) {
+                MoveFolderContents(folder, desktop, result.failed);
+            }
+            auto* payload = new RemoveResult(std::move(result));
+            if (!PostMessageW(target, kRemoveCompleteMessage, 0,
+                              reinterpret_cast<LPARAM>(payload))) {
+                delete payload;
+            }
+        })) {
+        --pending_operations_;
+        MessageBoxW(hwnd_, L"Could not start removing the group.", L"Desktop Secretary",
+                    MB_OK | MB_ICONWARNING);
+    }
 }
 
 void GroupWindow::ReopenClosedTab(int index) {
@@ -3543,6 +3687,60 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         SyncTabsFromDisk();
         return 0;
 
+    case kRemoveCompleteMessage: {
+        auto* result = reinterpret_cast<RemoveResult*>(lparam);
+        if (!result) return 0;
+        if (pending_operations_ > 0) --pending_operations_;
+
+        if (!result->failed.empty()) {
+            std::wstring text = L"Could not move ";
+            text += std::to_wstring(result->failed.size());
+            text += L" item(s) to the Desktop. The tab/group was kept. Close any program "
+                    L"using those files and try again.";
+            MessageBoxW(hwnd_, text.c_str(), L"Desktop Secretary",
+                        MB_OK | MB_ICONWARNING);
+            SyncTabsFromDisk();
+            Render();
+            delete result;
+            return 0;
+        }
+
+        if (result->group) {
+            discard_on_close_ = true;
+            delete result;
+            DestroyWindow(hwnd_);
+            return 0;
+        }
+
+        const int index = FindTabByFolder(result->tab_folder);
+        if (index >= 0) {
+            const bool was_active = index == active_tab_;
+            for (Item& item : tabs_[index].items) {
+                if (item.d2d_icon) {
+                    item.d2d_icon->Release();
+                    item.d2d_icon = nullptr;
+                }
+            }
+            tabs_.erase(tabs_.begin() + index);
+            if (was_active) {
+                active_tab_ = std::min(index, static_cast<int>(tabs_.size()) - 1);
+            } else if (active_tab_ > index) {
+                --active_tab_;
+            }
+            tab_scroll_to_active_ = true;
+            ClearSelection();
+            hovered_ = -1;
+            hovered_tab_ = -1;
+            hovered_add_ = false;
+            StartWatchers();
+            SyncTabsFromDisk();
+            app_.Save();
+            Render();
+        }
+        delete result;
+        return 0;
+    }
+
     case kUndoCompleteMessage: {
         auto* result = reinterpret_cast<UndoResult*>(lparam);
         if (!result) return 0;
@@ -3713,7 +3911,11 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             drop_->Release();
             drop_ = nullptr;
         }
-        app_.NotifyGroupClosed(this);
+        if (discard_on_close_) {
+            app_.NotifyGroupRemoved(this);
+        } else {
+            app_.NotifyGroupClosed(this);
+        }
         return 0;
 
     default:

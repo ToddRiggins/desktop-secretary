@@ -1051,6 +1051,11 @@ void App::NotifyGroupClosed(GroupWindow* group) {
     PostMessageW(host_, kGroupClosedMessage, reinterpret_cast<WPARAM>(group->hwnd()), 0);
 }
 
+void App::NotifyGroupRemoved(GroupWindow* group) {
+    if (!host_ || !group) return;
+    PostMessageW(host_, kGroupRemovedMessage, reinterpret_cast<WPARAM>(group->hwnd()), 0);
+}
+
 LRESULT App::HandleHost(UINT message, WPARAM wparam, LPARAM lparam) {
     const UINT taskbar_created = TaskbarCreatedMessage();
     if (taskbar_created != 0 && message == taskbar_created) {
@@ -1098,6 +1103,17 @@ LRESULT App::HandleHost(UINT message, WPARAM wparam, LPARAM lparam) {
         groups_.erase(std::remove_if(groups_.begin(), groups_.end(),
                                      [closed](const std::unique_ptr<GroupWindow>& group) {
                                          return group->hwnd() == closed;
+                                     }),
+                      groups_.end());
+        Save();
+        return 0;
+    }
+
+    case kGroupRemovedMessage: {
+        const HWND removed = reinterpret_cast<HWND>(wparam);
+        groups_.erase(std::remove_if(groups_.begin(), groups_.end(),
+                                     [removed](const std::unique_ptr<GroupWindow>& group) {
+                                         return group->hwnd() == removed;
                                      }),
                       groups_.end());
         Save();

@@ -125,6 +125,8 @@ private:
     void RenameTab(int index);
     void CloseTab(int index);
     void ReopenClosedTab(int index);
+    void RemoveTab(int index);
+    void RemoveGroup();
     void ShowTabFolder(int index) const;
     void ImportFolder();
     void SetTabColor(int index, uint32_t color);
@@ -212,6 +214,7 @@ private:
     POINT tab_press_point_{};
     bool tab_drag_armed_ = false;
     bool dragging_tab_ = false;
+    bool discard_on_close_ = false;
     int tab_drag_target_ = -1;
     int tab_color_menu_tab_ = -1;
     std::vector<RECT> tab_hits_;

@@ -109,7 +109,7 @@
     <p class="sub">A native Windows organizer built from small, translucent group windows.
       Drop real files into a tab, drag them back out, and let the desktop stay clean.</p>
     <div class="chips">
-      <span class="chip"><strong>Version</strong> 0.4.8</span>
+      <span class="chip"><strong>Version</strong> 0.4.9</span>
       <span class="chip"><strong>Windows</strong> 10 / 11 x64</span>
       <span class="chip"><strong>Rendering</strong> Direct2D + DirectWrite</span>
       <span class="chip"><strong>License</strong> MIT</span>
@@ -126,7 +126,7 @@
        alt="Desktop Secretary group with colored Work and Games tabs, real folder/file icons, and a status bar">
 
   <h2>Install</h2>
-  <p>Download <code>DesktopSecretary-Setup-0.4.8.exe</code> from the repository's
+  <p>Download <code>DesktopSecretary-Setup-0.4.9.exe</code> from the repository's
     Releases page and run it. The installer is per-user and does not require
     administrator rights.</p>
   <p>It installs to <code>%LOCALAPPDATA%\Programs\Desktop Secretary</code>, adds a Start
@@ -152,6 +152,7 @@
     <tr><td>Change tab color</td><td>Right-click the tab → <em>Tab color</em>, then pick a palette color, <em>Custom color…</em>, or <em>Default</em>. Dark colors use light text with a black shadow.</td></tr>
     <tr><td>Reorder tabs</td><td>Drag a tab onto another tab. The tab strip scrolls with chevrons when it overflows.</td></tr>
     <tr><td>Hide a tab</td><td>Middle-click it, or right-click → <em>Hide tab</em>. The tab is removed from the strip, but its folder and files remain and it can be restored with <em>Reopen hidden tab</em>. The last tab cannot be hidden.</td></tr>
+    <tr><td>Remove a tab</td><td>Right-click → <em>Remove tab...</em> moves its files and folders to the Desktop, then removes the tab permanently. The last tab cannot be removed; use <em>Remove group...</em> instead.</td></tr>
   </table>
   <p>Each tab has a separate folder under <code>%LOCALAPPDATA%\Desktop Secretary\Groups</code>.
     The tab's name is only a label; the folder is not renamed when the tab is.</p>
@@ -235,6 +236,7 @@
     <tr><td>Lock group position and size</td><td>Prevents the group from being moved or resized. Item and tab actions still work.</td><td>Right-click the card → <em>Lock group position and size</em>. Choose it again to unlock; a check mark shows the locked state, and the status bar says <em>Locked</em>.</td></tr>
     <tr><td>Roll up group / Expand group</td><td>Collapses the group to its tab header, or restores its previous height.</td><td>Right-click the card → <em>Roll up group</em>. Right-click the compact header → <em>Expand group</em>.</td></tr>
     <tr><td>Hide group</td><td>Closes the group window but keeps its tabs, folders, and files.</td><td>Right-click the card → <em>Hide group</em>. Reopen it later from the <em>Groups</em> submenu in another group or the tray menu.</td></tr>
+    <tr><td>Remove group…</td><td>Moves every file and folder from all tabs, including hidden tabs, to the Desktop. Then removes the group and its tab layout. Files are moved, not deleted.</td><td>Right-click the card → <em>Remove group...</em>, review the warning, and confirm. If any move fails, the group is kept so you can resolve it.</td></tr>
     <tr><td>Groups</td><td>Lists open groups by their tab names. Closed groups are suffixed with <em>(closed)</em>.</td><td>Right-click the card or tray icon → <em>Groups</em> → choose a group to show and focus it, or choose a closed group to reopen it.</td></tr>
     <tr><td>Groups → Delete hidden group</td><td>Removes a hidden group from Desktop Secretary's saved layout. Its tab folders and files are not deleted.</td><td><em>Groups</em> → <em>Delete hidden group</em> → choose the hidden group, then confirm. Use Explorer if you also want to remove its folders.</td></tr>
     <tr><td>Settings…</td><td>Opens font size, Windows startup, edge snapping, and snap-gap settings.</td><td>Right-click the card → <em>Settings…</em>, change values, then choose <em>OK</em>.</td></tr>
@@ -263,6 +265,7 @@
     <tr><td>Show folder in Explorer</td><td>Opens that tab's backing folder.</td><td>Right-click the tab → <em>Show folder in Explorer</em>.</td></tr>
     <tr><td>Import folder as tab…</td><td>Adds an existing folder as a tab without copying its contents.</td><td>Right-click the tab → <em>Import folder as tab…</em>, choose the folder, and confirm.</td></tr>
     <tr><td>Hide tab</td><td>Removes the tab from the strip while preserving its folder, files, and color in the hidden-tab list.</td><td>Right-click the tab → <em>Hide tab</em>, or middle-click it. If it is the last tab, the app keeps one tab open.</td></tr>
+    <tr><td>Remove tab…</td><td>Moves every file and folder from that tab's backing folder to the Desktop, then removes the tab. Files are moved, not deleted.</td><td>Right-click the tab → <em>Remove tab...</em>, review the warning, and confirm. The last tab cannot be removed; use Remove group instead. If any move fails, the tab is kept.</td></tr>
     <tr><td>Tab color</td><td>Opens the color palette for that tab.</td><td>Right-click the tab → <em>Tab color</em> → choose a palette color, <em>Default</em>, or <em>Custom color…</em>.</td></tr>
   </table>
 
@@ -334,7 +337,7 @@ build\Release\DesktopSecretary.exe</pre>
   </ul>
 
   <div class="footer">
-    Desktop Secretary 0.4.8 · MIT License · Built with Win32, Direct2D, and DirectWrite.
+    Desktop Secretary 0.4.9 · MIT License · Built with Win32, Direct2D, and DirectWrite.
   </div>
 </div>
 </body>
