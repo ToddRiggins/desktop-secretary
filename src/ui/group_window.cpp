@@ -1589,6 +1589,16 @@ void GroupWindow::FinishTabDrag() {
     if (from >= 0 && to >= 0) ReorderTab(from, to);
 }
 
+void GroupWindow::StartGroupDrag() {
+    if (locked_ || dragging_) return;
+    ClearSelection();
+    dragging_ = true;
+    app_.BeginGroupDrag(*this);
+    if (GetCapture() != hwnd_) SetCapture(hwnd_);
+    GetCursorPos(&drag_cursor_);
+    GetWindowRect(hwnd_, &drag_window_);
+}
+
 void GroupWindow::Layout() {
     if (!hwnd_) return;
     tab_scroll_to_active_ = true;
@@ -3389,14 +3399,10 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             item_drag_armed_ = true;
             Render();
         } else {
-            ClearSelection();
             if (!locked_) {
-                dragging_ = true;
-                app_.BeginGroupDrag(*this);
-                SetCapture(hwnd_);
-                GetCursorPos(&drag_cursor_);
-                GetWindowRect(hwnd_, &drag_window_);
+                StartGroupDrag();
             } else {
+                ClearSelection();
                 Render();
             }
         }
@@ -3430,10 +3436,21 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
                 if (std::abs(dx) <= kTabDragThreshold && std::abs(dy) <= kTabDragThreshold) {
                     return 0;
                 }
-                dragging_tab_ = true;
-                tab_drag_armed_ = false;
+                if (!locked_ && std::abs(dy) > std::abs(dx)) {
+                    // A vertical drag from the tab strip moves the group;
+                    // horizontal movement keeps tab-reorder behavior.
+                    tab_drag_armed_ = false;
+                    tab_drag_target_ = -1;
+                    pressed_tab_ = -1;
+                    StartGroupDrag();
+                } else {
+                    dragging_tab_ = true;
+                    tab_drag_armed_ = false;
+                }
             }
-            UpdateTabDrag(POINT{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)});
+            if (dragging_tab_) {
+                UpdateTabDrag(POINT{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)});
+            }
             return 0;
         }
         if (item_drag_armed_) {

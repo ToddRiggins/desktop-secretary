@@ -6,13 +6,13 @@
   <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%20%2F%2011-62cdfd?style=flat-square&logo=windows&logoColor=white">
   <img alt="C++20" src="https://img.shields.io/badge/C%2B%2B-20-a78bfa?style=flat-square&logo=cplusplus&logoColor=white">
   <img alt="Direct2D + DirectWrite" src="https://img.shields.io/badge/Direct2D-DirectWrite-62cdfd?style=flat-square">
-  <img alt="Version 0.6.4" src="https://img.shields.io/badge/version-0.6.4-46d39a?style=flat-square">
+  <img alt="Version 0.6.5" src="https://img.shields.io/badge/version-0.6.5-46d39a?style=flat-square">
   <img alt="MIT License" src="https://img.shields.io/badge/license-MIT-f4c76b?style=flat-square">
 </p>
 
 <p align="center">
   <a href="https://toddriggins.github.io/desktop-secretary-releases/">
-    <img alt="Download Desktop Secretary 0.6.4" src="https://img.shields.io/badge/Download-0.6.4-46d39a?style=for-the-badge">
+    <img alt="Download Desktop Secretary 0.6.5" src="https://img.shields.io/badge/Download-0.6.5-46d39a?style=for-the-badge">
   </a>
   <a href="https://github.com/ToddRiggins/desktop-secretary-releases">
     <img alt="Releases and update feed" src="https://img.shields.io/badge/Releases%20%26%20update%20feed-desktop--secretary--releases-62cdfd?style=for-the-badge">
@@ -68,7 +68,7 @@ repository.
 | 🙈 **Hide and reopen** | Hiding a group keeps its tabs, folder, and files. Reopen it from the **Groups** submenu, which lists groups by their tab names. |
 | 📥 **Move-in, not link-in** | Dropping an item moves it into the active tab's folder under `%LOCALAPPDATA%`. |
 | 📤 **Drag back out** | Drag any item to the Desktop or Explorer; Windows moves it there and the group prunes it. |
-| 🖱️ **Resizable cards** | Drag any edge or corner. The grid adds rows/columns as the card grows. Lock, roll up, and snap with configurable gaps and guide lines. |
+| 🖱️ **Resizable cards** | Drag any edge or corner. Drag the card or a tab vertically to move the group; drag a tab horizontally to reorder it. Lock, roll up, and snap with configurable gaps and guide lines. |
 | 🪟 **Background groups** | Groups stay below normal app windows and do not take focus when clicked. Display changes leave their positions untouched. |
 | 👀 **Peek / quick-hide** | `Ctrl+Alt+P` temporarily raises all groups above other apps; `Ctrl+Alt+H` hides or restores all groups. |
 | 🔍 **Crisp text** | DirectWrite on a Direct2D surface at physical pixel size, per-monitor DPI aware. |
@@ -80,7 +80,7 @@ repository.
 
 ## 📦 Install
 
-1. **[Open the download page](https://toddriggins.github.io/desktop-secretary-releases/)** and download `DesktopSecretary-Setup-0.6.4.exe`.
+1. **[Open the download page](https://toddriggins.github.io/desktop-secretary-releases/)** and download `DesktopSecretary-Setup-0.6.5.exe`.
 2. Run it. The installer is per-user and needs no administrator rights.
 3. Launch **Desktop Secretary** from the Start menu.
 
@@ -101,7 +101,7 @@ installer. See [Code signing and SmartScreen](#-code-signing-and-smartscreen).
    They move into the tab's folder and leave the Desktop.
 3. Double-click an item to open it.
 4. Drag an item out to the Desktop or an Explorer window to move it back.
-5. Drag an empty part of the card to move it; drag an edge to resize it.
+5. Drag an empty part of the card or a tab vertically to move it; drag a tab horizontally to reorder tabs; drag an edge to resize it.
    Groups snap to other groups and screen edges with guide lines and a configurable gap; hold **Shift** to place freely.
 6. Right-click a tab → **Tab color** to give each tab a distinct palette color.
 7. Right-click a group for lock, roll-up, folder import, layout snapshot, and diagnostics actions.
@@ -174,7 +174,7 @@ the blue **Windows protected your PC** dialog. That is a reputation warning, not
 a malware detection.
 
 - To run a download: **More info → Run anyway**, or run
-  `Unblock-File -Path .\DesktopSecretary-Setup-0.6.4.exe`.
+  `Unblock-File -Path .\DesktopSecretary-Setup-0.6.5.exe`.
 - To remove the warning for distribution, sign with a code-signing certificate:
   - **EV certificate** — SmartScreen trust is immediate.
   - **OV certificate** — the publisher starts unknown and reputation builds over
@@ -212,7 +212,7 @@ Build the installer with [Inno Setup 6](https://jrsoftware.org/isinfo.php):
 ISCC.exe installer\DesktopSecretary.iss
 ```
 
-Output: `dist\DesktopSecretary-Setup-0.6.4.exe`.
+Output: `dist\DesktopSecretary-Setup-0.6.5.exe`.
 
 ## 🧱 Repository layout
 

@@ -139,6 +139,7 @@ private:
     void ReorderTab(int from, int to);
     void UpdateTabDrag(POINT client);
     void FinishTabDrag();
+    void StartGroupDrag();
     void SwitchTab(int index);
     void ScrollBy(int rows);
     void ScrollTabs(int delta);
