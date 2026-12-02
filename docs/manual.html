@@ -109,7 +109,7 @@
     <p class="sub">A native Windows organizer built from small, translucent group windows.
       Drop real files into a tab, drag them back out, and let the desktop stay clean.</p>
     <div class="chips">
-      <span class="chip"><strong>Version</strong> 0.4.4</span>
+      <span class="chip"><strong>Version</strong> 0.4.5</span>
       <span class="chip"><strong>Windows</strong> 10 / 11 x64</span>
       <span class="chip"><strong>Rendering</strong> Direct2D + DirectWrite</span>
       <span class="chip"><strong>License</strong> MIT</span>
@@ -126,7 +126,7 @@
        alt="Desktop Secretary group with colored Work and Games tabs, real folder/file icons, and a status bar">
 
   <h2>Install</h2>
-  <p>Download <code>DesktopSecretary-Setup-0.4.4.exe</code> from the repository's
+  <p>Download <code>DesktopSecretary-Setup-0.4.5.exe</code> from the repository's
     Releases page and run it. The installer is per-user and does not require
     administrator rights.</p>
   <p>It installs to <code>%LOCALAPPDATA%\Programs\Desktop Secretary</code>, adds a Start
@@ -151,7 +151,7 @@
     <tr><td>Rename a tab</td><td>Double-click the tab, or right-click → <em>Rename tab…</em>.</td></tr>
     <tr><td>Change tab color</td><td>Right-click the tab → <em>Tab color</em>, then pick a palette color, <em>Custom color…</em>, or <em>Default</em>. Dark colors use light text with a black shadow.</td></tr>
     <tr><td>Reorder tabs</td><td>Drag a tab onto another tab. The tab strip scrolls with chevrons when it overflows.</td></tr>
-    <tr><td>Close a tab</td><td>Middle-click it, or right-click → <em>Hide tab</em>. Only empty tabs can be closed. The last tab cannot be closed.</td></tr>
+    <tr><td>Hide a tab</td><td>Middle-click it, or right-click → <em>Hide tab</em>. The tab is removed from the strip, but its folder and files remain and it can be restored with <em>Reopen hidden tab</em>. The last tab cannot be hidden.</td></tr>
   </table>
   <p>Each tab has a separate folder under <code>%LOCALAPPDATA%\Desktop Secretary\Groups</code>.
     The tab's name is only a label; the folder is not renamed when the tab is.</p>
@@ -192,22 +192,86 @@
     <tr><td>Start Desktop Secretary with Windows</td><td>Adds or removes the per-user Run entry.</td></tr>
   </table>
 
-  <h2>Menus</h2>
+  <h2>Right-click menus</h2>
+  <p>Right-click a group card, a tab, or the tray icon. Item actions use the item under
+    the pointer; if you right-click empty card space those item actions are greyed out.
+    Tab actions apply to the tab under the pointer. Group actions apply to the active tab
+    or the whole group.</p>
+
+  <h3>Group and item menu</h3>
   <table>
-    <tr><th>Item</th><th>Action</th></tr>
-    <tr><td>Open / Copy path / Show in Explorer</td><td>Standard actions for the item under the pointer.</td></tr>
-    <tr><td>Move to Desktop</td><td>Moves the item from the tab's folder back to the Desktop. Name collisions get a numeric suffix.</td></tr>
-    <tr><td>Font size</td><td>Scale all group text.</td></tr>
-    <tr><td>Tab color</td><td>Open the color palette for the tab under the pointer.</td></tr>
-    <tr><td>Lock group / Roll up group</td><td>Protect a group's position and size, or collapse it to its tab header.</td></tr>
-    <tr><td>Show tab folder / Import folder</td><td>Open the backing folder in Explorer, or reference an existing folder as a tab without copying files.</td></tr>
-    <tr><td>New tab / New group / Hide group</td><td>Manage the window and tabs. Hiding keeps the group's tabs, folder, and files.</td></tr>
-    <tr><td>Diagnostics</td><td>Open the log, export state, restore the automatic backup, or save/restore a layout snapshot.</td></tr>
-    <tr><td>Groups</td><td>Lists groups by their tab names, joined with a dot for multiple tabs. Hidden groups are suffixed with (closed); pick one to reopen it with its original tabs and files.</td></tr>
-    <tr><td>Settings…</td><td>Font size, edge snapping, and Windows startup.</td></tr>
-    <tr><td>Documentation</td><td>Opens this manual.</td></tr>
-    <tr><td>About Desktop Secretary</td><td>Version and license information.</td></tr>
-    <tr><td>Check for updates…</td><td>Query the public release feed. Downloads are SHA-256 verified; you can skip a version. Automatic checks are cached for 24 hours. Failures offer the release page.</td></tr>
+    <tr><th>Selection</th><th>What it does</th><th>How to use it</th></tr>
+    <tr><td>Open</td><td>Opens the selected file or folder with its default Windows application.</td><td>Right-click an item → <em>Open</em>, or double-click the item.</td></tr>
+    <tr><td>Copy path</td><td>Copies the item's full Windows path to the clipboard.</td><td>Right-click the item → <em>Copy path</em>, then paste into Explorer, a terminal, or another app.</td></tr>
+    <tr><td>Show in Explorer</td><td>Opens File Explorer with the selected item highlighted.</td><td>Right-click the item → <em>Show in Explorer</em>.</td></tr>
+    <tr><td>Move to Desktop</td><td>Moves a managed item out of the tab folder and onto the Desktop. If a file with the same name exists, Windows-style numeric suffixes are used.</td><td>Right-click the item → <em>Move to Desktop</em>. The item leaves the tab and appears on the Desktop.</td></tr>
+    <tr><td>Sort by</td><td>Changes the display order of items in the current tab: Name, Name descending, Modified, Type, or Size.</td><td>Right-click the card → <em>Sort by</em> → choose one of the five orders. The choice is saved with the tab.</td></tr>
+    <tr><td>Filter…</td><td>Shows only items whose names contain the text you type; matching ignores case.</td><td>Right-click the card → <em>Filter…</em>, enter text, and press Enter. Clear it with <em>Clear filter</em>.</td></tr>
+    <tr><td>Clear filter</td><td>Removes the current tab's filter and shows all items again.</td><td>Right-click the card → <em>Clear filter</em>. Available only when a filter is active.</td></tr>
+    <tr><td>Undo last move</td><td>Reverses the most recent Desktop Secretary move, if the destination still exists and the original location is free.</td><td>Right-click the card → <em>Undo last move</em>. Wait for any file operation to finish first.</td></tr>
+    <tr><td>Show last move destination</td><td>Opens Explorer at the folder used by the most recent move.</td><td>Right-click the card → <em>Show last move destination</em>. Useful when a file was moved and you want to find it.</td></tr>
+    <tr><td>Reopen hidden tab</td><td>Restores a tab that was hidden with <em>Hide tab</em>, including its folder, items, and color.</td><td>Right-click the card → <em>Reopen hidden tab</em> → choose the tab name. The submenu lists no items when nothing is hidden.</td></tr>
+    <tr><td>Show current tab folder</td><td>Opens the active tab's backing folder in File Explorer.</td><td>Right-click the card → <em>Show current tab folder</em>.</td></tr>
+    <tr><td>Import folder as tab…</td><td>Adds an existing folder as a tab. The tab references the folder in place; files are not copied or moved.</td><td>Right-click the card → <em>Import folder as tab…</em>, choose a folder, and use it like any other tab.</td></tr>
+    <tr><td>Font size</td><td>Changes text size for every group.</td><td>Right-click the card → <em>Font size</em> → Small, Normal, Large, or Extra large. The current size has a check mark.</td></tr>
+    <tr><td>New tab</td><td>Creates a new tab with a name you choose and a new backing folder.</td><td>Right-click the card → <em>New tab</em>, enter a name, and confirm.</td></tr>
+    <tr><td>New group</td><td>Creates another group window with one new tab.</td><td>Right-click the card → <em>New group</em>. The new group is placed on the desktop area.</td></tr>
+    <tr><td>Lock group position and size</td><td>Prevents the group from being moved or resized. Item and tab actions still work.</td><td>Right-click the card → <em>Lock group position and size</em>. Choose it again to unlock; a check mark shows the locked state, and the status bar says <em>Locked</em>.</td></tr>
+    <tr><td>Roll up group / Expand group</td><td>Collapses the group to its tab header, or restores its previous height.</td><td>Right-click the card → <em>Roll up group</em>. Right-click the compact header → <em>Expand group</em>.</td></tr>
+    <tr><td>Hide group</td><td>Closes the group window but keeps its tabs, folders, and files.</td><td>Right-click the card → <em>Hide group</em>. Reopen it later from the <em>Groups</em> submenu in another group or the tray menu.</td></tr>
+    <tr><td>Groups</td><td>Lists open groups by their tab names. Closed groups are suffixed with <em>(closed)</em>.</td><td>Right-click the card or tray icon → <em>Groups</em> → choose a group to show and focus it, or choose a closed group to reopen it.</td></tr>
+    <tr><td>Groups → Delete hidden group</td><td>Removes a hidden group from Desktop Secretary's saved layout. Its tab folders and files are not deleted.</td><td><em>Groups</em> → <em>Delete hidden group</em> → choose the hidden group, then confirm. Use Explorer if you also want to remove its folders.</td></tr>
+    <tr><td>Settings…</td><td>Opens font size, Windows startup, edge snapping, and snap-gap settings.</td><td>Right-click the card → <em>Settings…</em>, change values, then choose <em>OK</em>.</td></tr>
+    <tr><td>Diagnostics…</td><td>Opens log, state backup/export, and layout tools.</td><td>Right-click → <em>Diagnostics…</em> and choose a tool. See the Diagnostics submenu below.</td></tr>
+    <tr><td>Documentation</td><td>Opens this manual.</td><td>Right-click → <em>Documentation</em>.</td></tr>
+    <tr><td>About Desktop Secretary</td><td>Shows the version, build type, and license summary.</td><td>Right-click → <em>About Desktop Secretary</em>.</td></tr>
+    <tr><td>Check for updates…</td><td>Checks the public release feed and offers a newer verified installer.</td><td>Right-click → <em>Check for updates…</em>. Automatic startup checks are cached for 24 hours; this manual check can be run at any time.</td></tr>
+    <tr><td>Exit Desktop Secretary</td><td>Closes all groups and exits the tray app.</td><td>Right-click → <em>Exit Desktop Secretary</em>. File operations must be finished first.</td></tr>
+  </table>
+
+  <h3>Diagnostics submenu</h3>
+  <table>
+    <tr><th>Selection</th><th>What it does</th><th>How to use it</th></tr>
+    <tr><td>Open log folder</td><td>Opens the folder containing <code>app.log</code>.</td><td>Right-click → <em>Diagnostics…</em> → <em>Open log folder</em>.</td></tr>
+    <tr><td>Export state…</td><td>Saves a copy of the current layout and settings as an INI file.</td><td>Choose <em>Export state…</em>, pick a destination, and save.</td></tr>
+    <tr><td>Restore automatic backup…</td><td>Replaces the current state with the previous automatic <code>state.ini.bak</code>.</td><td>Choose it, review the warning, and confirm. A pre-restore copy is kept.</td></tr>
+    <tr><td>Save layout snapshot</td><td>Saves group positions, sizes, tabs, colors, and settings to <code>layout.snapshot.ini</code>.</td><td>Choose <em>Save layout snapshot</em>; use this before rearranging groups.</td></tr>
+    <tr><td>Restore layout snapshot…</td><td>Restores the saved layout snapshot after confirmation.</td><td>Choose it and confirm. A copy of the current layout is saved as <code>layout.snapshot.ini.before</code> first.</td></tr>
+  </table>
+
+  <h3>Tab menu</h3>
+  <table>
+    <tr><th>Selection</th><th>What it does</th><th>How to use it</th></tr>
+    <tr><td>Rename tab…</td><td>Changes the tab label without renaming its backing folder.</td><td>Right-click the tab → <em>Rename tab…</em>, type a name, and confirm. Double-clicking the tab does the same.</td></tr>
+    <tr><td>New tab</td><td>Creates a new tab and folder after prompting for a name.</td><td>Right-click the tab → <em>New tab</em>.</td></tr>
+    <tr><td>Show folder in Explorer</td><td>Opens that tab's backing folder.</td><td>Right-click the tab → <em>Show folder in Explorer</em>.</td></tr>
+    <tr><td>Import folder as tab…</td><td>Adds an existing folder as a tab without copying its contents.</td><td>Right-click the tab → <em>Import folder as tab…</em>, choose the folder, and confirm.</td></tr>
+    <tr><td>Hide tab</td><td>Removes the tab from the strip while preserving its folder, files, and color in the hidden-tab list.</td><td>Right-click the tab → <em>Hide tab</em>, or middle-click it. If it is the last tab, the app keeps one tab open.</td></tr>
+    <tr><td>Tab color</td><td>Opens the color palette for that tab.</td><td>Right-click the tab → <em>Tab color</em> → choose a palette color, <em>Default</em>, or <em>Custom color…</em>.</td></tr>
+  </table>
+
+  <h3>Tab color submenu</h3>
+  <table>
+    <tr><th>Selection</th><th>What it does</th><th>How to use it</th></tr>
+    <tr><td>Default</td><td>Returns the tab to the translucent neutral background.</td><td>Right-click the tab → <em>Tab color</em> → <em>Default</em>.</td></tr>
+    <tr><td>Palette colors</td><td>Applies a professional solid color to the tab and keeps light/dark text readable: Graphite, Slate, Navy, Steel, Teal, Forest, Olive, Wine, Plum, Terracotta, Amber, Sand, Rose, and Sky.</td><td>Choose any named color. The tab currently using that color is marked <em>(current)</em>.</td></tr>
+    <tr><td>Custom color…</td><td>Opens the native Windows color picker for any full-spectrum color.</td><td>Choose <em>Custom color…</em>, pick a color, and confirm. The color is saved with the tab.</td></tr>
+  </table>
+
+  <h3>Tray-icon menu</h3>
+  <p>Right-click the Desktop Secretary icon in the Windows notification area.</p>
+  <table>
+    <tr><th>Selection</th><th>What it does</th><th>How to use it</th></tr>
+    <tr><td>Groups</td><td>Lists open and hidden groups so you can show or reopen one.</td><td>Right-click the tray icon → <em>Groups</em> → choose a group. Use <em>Delete hidden group</em> to remove a hidden group from the saved layout only.</td></tr>
+    <tr><td>New group</td><td>Creates a new group window with one tab.</td><td>Tray icon → <em>New group</em>.</td></tr>
+    <tr><td>Show all groups</td><td>Shows every open group and brings the first one forward.</td><td>Tray icon → <em>Show all groups</em>. Greyed out when no groups are open.</td></tr>
+    <tr><td>Font size</td><td>Changes text size for every group.</td><td>Tray icon → <em>Font size</em> → choose a size.</td></tr>
+    <tr><td>Settings…</td><td>Opens font, startup, snapping, and snap-gap settings.</td><td>Tray icon → <em>Settings…</em>.</td></tr>
+    <tr><td>Documentation</td><td>Opens this manual.</td><td>Tray icon → <em>Documentation</em>.</td></tr>
+    <tr><td>About Desktop Secretary</td><td>Shows version and license information.</td><td>Tray icon → <em>About Desktop Secretary</em>.</td></tr>
+    <tr><td>Check for updates…</td><td>Checks the release feed and offers a newer verified installer.</td><td>Tray icon → <em>Check for updates…</em>.</td></tr>
+    <tr><td>Diagnostics…</td><td>Opens the same Diagnostics tools available from a group menu.</td><td>Tray icon → <em>Diagnostics…</em> → choose a tool.</td></tr>
+    <tr><td>Exit Desktop Secretary</td><td>Closes every group and stops the tray app.</td><td>Tray icon → <em>Exit Desktop Secretary</em>. Finish file operations first.</td></tr>
   </table>
 
   <h2>Data and privacy</h2>
@@ -254,7 +318,7 @@ build\Release\DesktopSecretary.exe</pre>
   </ul>
 
   <div class="footer">
-    Desktop Secretary 0.4.4 · MIT License · Built with Win32, Direct2D, and DirectWrite.
+    Desktop Secretary 0.4.5 · MIT License · Built with Win32, Direct2D, and DirectWrite.
   </div>
 </div>
 </body>
