@@ -33,6 +33,7 @@ public:
     void Show();
     void SetQuickHidden(bool hidden);
     void SetPeek(bool active);
+    void SetStatusBarVisible(bool visible);
     void EnsureVisible();
     void Destroy();
     HWND hwnd() const { return hwnd_; }
@@ -174,7 +175,6 @@ private:
     ResizeEdge HitResizeEdge(int x, int y) const;
     void UpdateResize(POINT cursor);
     int HitTab(int x, int y) const;
-    bool HitAddTab(int x, int y) const;
     float TotalScale() const;
     int S(int value) const;
 
@@ -192,6 +192,7 @@ private:
     bool locked_ = false;
     bool rolled_up_ = false;
     bool peek_mode_ = false;
+    bool show_status_bar_ = true;
     int expanded_h_ = 420;
     int initial_active_tab_ = 0;
     int active_tab_ = 0;
@@ -213,7 +214,6 @@ private:
     std::vector<std::wstring> selected_paths_;
     std::wstring selection_anchor_;
     int hovered_tab_ = -1;
-    bool hovered_add_ = false;
     int pressed_tab_ = -1;
     POINT tab_press_point_{};
     bool tab_drag_armed_ = false;
@@ -222,7 +222,6 @@ private:
     int tab_drag_target_ = -1;
     int tab_color_menu_tab_ = -1;
     std::vector<RECT> tab_hits_;
-    RECT add_tab_hit_{};
     RECT tab_scroll_left_hit_{};
     RECT tab_scroll_right_hit_{};
     int tab_scroll_ = 0;

@@ -36,6 +36,7 @@ constexpr UINT kTrayCheckUpdates = 7;
 constexpr UINT kTrayDiagnostics = 8;
 constexpr UINT kTrayPeek = 9;
 constexpr UINT kTrayQuickHide = 10;
+constexpr UINT kTrayStatusBar = 11;
 constexpr UINT kRestoreBackupMessage = WM_APP + 6;
 constexpr UINT kRestoreLayoutMessage = WM_APP + 7;
 constexpr int kPeekHotkey = 1;
@@ -155,6 +156,7 @@ bool App::Init() {
     user_scale_ = std::clamp(state.scale, 0.8f, 1.5f);
     snap_enabled_ = state.snap;
     snap_gap_ = std::clamp(state.snap_gap, 0, 48);
+    status_bar_visible_ = state.status_bar;
     closed_groups_ = std::move(state.closed_groups);
     ignored_folders_ = std::move(state.ignored_folders);
 
@@ -285,6 +287,8 @@ void App::ShowTrayMenu() {
                 L"Peek groups\tCtrl+Alt+P");
     AppendMenuW(menu, MF_STRING | (groups_.empty() ? MF_GRAYED : 0), kTrayQuickHide,
                 quick_hidden_ ? L"Show groups\tCtrl+Alt+H" : L"Quick-hide groups\tCtrl+Alt+H");
+    AppendMenuW(menu, MF_STRING | (status_bar_visible_ ? MF_CHECKED : 0), kTrayStatusBar,
+                L"Show status bar");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 
     HMENU fonts = CreatePopupMenu();
@@ -323,6 +327,8 @@ void App::ShowTrayMenu() {
         TogglePeek();
     } else if (command == kTrayQuickHide) {
         ToggleQuickHide();
+    } else if (command == kTrayStatusBar) {
+        SetStatusBarVisible(!status_bar_visible_);
     } else if (command >= kFontFirst && command < kFontFirst + 4) {
         SetUserScale(kFontScales[command - kFontFirst]);
     } else if (command == kTraySettings) {
@@ -551,6 +557,7 @@ bool App::HandleGroupsMenuCommand(UINT command) {
 GroupWindow* App::CreateGroup(GroupState state) {
     auto group = std::make_unique<GroupWindow>(*this, std::move(state));
     if (!group->Create(instance_)) return nullptr;
+    group->SetStatusBarVisible(status_bar_visible_);
     group->Show();
     groups_.push_back(std::move(group));
     return groups_.back().get();
@@ -594,6 +601,15 @@ void App::SetSnapGap(int gap) {
     Save();
 }
 
+void App::SetStatusBarVisible(bool visible) {
+    if (status_bar_visible_ == visible) return;
+    status_bar_visible_ = visible;
+    for (const std::unique_ptr<GroupWindow>& group : groups_) {
+        group->SetStatusBarVisible(visible);
+    }
+    Save();
+}
+
 void App::ApplyState(AppState state) {
     for (std::unique_ptr<GroupWindow>& group : groups_) group->Destroy();
     groups_.clear();
@@ -601,6 +617,7 @@ void App::ApplyState(AppState state) {
     user_scale_ = std::clamp(state.scale, 0.8f, 1.5f);
     snap_enabled_ = state.snap;
     snap_gap_ = std::clamp(state.snap_gap, 0, 48);
+    status_bar_visible_ = state.status_bar;
     closed_groups_ = std::move(state.closed_groups);
     ignored_folders_ = std::move(state.ignored_folders);
 
@@ -1166,6 +1183,7 @@ AppState App::BuildState() const {
     state.scale = user_scale_;
     state.snap = snap_enabled_;
     state.snap_gap = snap_gap_;
+    state.status_bar = status_bar_visible_;
     state.closed_groups.reserve(closed_groups_.size());
     state.closed_groups = closed_groups_;
     state.ignored_folders.reserve(ignored_folders_.size());

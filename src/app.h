@@ -59,7 +59,9 @@ public:
     int snap_gap() const { return snap_gap_; }
     bool quick_hidden() const { return quick_hidden_; }
     bool peek_active() const { return peek_active_; }
+    bool status_bar_visible() const { return status_bar_visible_; }
     void SetSnapGap(int gap);
+    void SetStatusBarVisible(bool visible);
 
 private:
     static LRESULT CALLBACK HostProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
@@ -103,6 +105,7 @@ private:
     bool save_failure_reported_ = false;
     bool quick_hidden_ = false;
     bool peek_active_ = false;
+    bool status_bar_visible_ = true;
     struct DragCard {
         HWND hwnd = nullptr;
         RECT card{};

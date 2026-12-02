@@ -31,6 +31,7 @@ struct AppState {
     float scale = 1.15f;
     bool snap = true;
     int snap_gap = 8;
+    bool status_bar = true;
     std::vector<GroupState> groups;
     std::vector<GroupState> closed_groups;
     std::vector<std::wstring> ignored_folders;

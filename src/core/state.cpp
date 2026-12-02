@@ -150,6 +150,11 @@ AppState ParseStateText(const std::wstring& input_text) {
             continue;
         }
 
+        if (line.rfind(L"status_bar=", 0) == 0) {
+            state.status_bar = _wtoi(line.c_str() + 11) != 0;
+            continue;
+        }
+
         if (line.rfind(L"ignored_folder\t", 0) == 0) {
             const std::vector<std::wstring> fields = Split(line, L'\t');
             if (fields.size() >= 2 && !fields[1].empty()) {
@@ -287,6 +292,7 @@ std::wstring SerializeStateText(const AppState& state) {
     text += state.snap ? L"snap=1\r\n" : L"snap=0\r\n";
     swprintf_s(line, L"snap_gap=%d\r\n", std::clamp(state.snap_gap, 0, 48));
     text += line;
+    text += state.status_bar ? L"status_bar=1\r\n" : L"status_bar=0\r\n";
     for (const std::wstring& folder : state.ignored_folders) {
         text += L"ignored_folder\t";
         text += folder;

@@ -49,7 +49,6 @@ constexpr int kRolledCardH = kHeaderH + 4;
 constexpr int kTabDragThreshold = 5;
 constexpr int kTabHeight = 30;
 constexpr int kTabGap = 4;
-constexpr int kPlusSize = 26;
 constexpr int kStatusH = 32;
 constexpr int kCellW = 96;
 constexpr int kCellH = 88;
@@ -929,6 +928,13 @@ void GroupWindow::SetPeek(bool active) {
     }
 }
 
+void GroupWindow::SetStatusBarVisible(bool visible) {
+    if (show_status_bar_ == visible) return;
+    show_status_bar_ = visible;
+    tab_scroll_to_active_ = true;
+    Render();
+}
+
 RECT GroupWindow::CardRect() const {
     RECT rect{};
     if (!hwnd_ || !GetWindowRect(hwnd_, &rect)) return rect;
@@ -1121,7 +1127,6 @@ void GroupWindow::LoadItems() {
     ClearSelection();
     hovered_ = -1;
     hovered_tab_ = -1;
-    hovered_add_ = false;
     StartWatchers();
     SyncTabsFromDisk();
 }
@@ -1170,7 +1175,6 @@ bool GroupWindow::OnPathsDropped(const std::vector<std::wstring>& paths, POINT s
     ClearSelection();
     hovered_ = -1;
     hovered_tab_ = active_tab_;
-    hovered_add_ = false;
 
     Tab& tab = ActiveTab();
     if (tab.folder.empty()) tab.folder = CreateTabFolder();
@@ -1428,7 +1432,6 @@ void GroupWindow::ImportFolder() {
     ClearSelection();
     hovered_ = -1;
     hovered_tab_ = active_tab_;
-    hovered_add_ = false;
     StartWatchers();
     SyncTabsFromDisk();
     app_.Save();
@@ -1560,7 +1563,6 @@ void GroupWindow::ReorderTab(int from, int to) {
     ClearSelection();
     hovered_ = -1;
     hovered_tab_ = active_tab_;
-    hovered_add_ = false;
     app_.Save();
     Render();
 }
@@ -1716,7 +1718,8 @@ int GroupWindow::Columns() const {
 }
 
 int GroupWindow::Rows() const {
-    const int canvas_height = card_h_ - kHeaderH - kStatusH - 14;
+    const int canvas_height =
+        card_h_ - kHeaderH - (show_status_bar_ ? kStatusH + 14 : 14);
     return std::max(1, canvas_height / kCellH);
 }
 
@@ -1930,10 +1933,9 @@ bool GroupWindow::UpdateHoverFromCursor() {
     RECT client{};
     GetClientRect(hwnd_, &client);
     if (!Contains(client, cursor.x, cursor.y)) {
-        const bool changed = hovered_ != -1 || hovered_tab_ != -1 || hovered_add_;
+        const bool changed = hovered_ != -1 || hovered_tab_ != -1;
         hovered_ = -1;
         hovered_tab_ = -1;
-        hovered_add_ = false;
         return changed;
     }
 
@@ -1941,12 +1943,9 @@ bool GroupWindow::UpdateHoverFromCursor() {
     const int x = static_cast<int>(std::lround(static_cast<double>(cursor.x) / scale));
     const int y = static_cast<int>(std::lround(static_cast<double>(cursor.y) / scale));
     const int tab = HitTab(x, y);
-    const bool add_tab = HitAddTab(x, y);
-    const int hit = (tab >= 0 || add_tab) ? -1 : HitItem(x, y);
-    const bool changed =
-        tab != hovered_tab_ || add_tab != hovered_add_ || hit != hovered_;
+    const int hit = tab >= 0 ? -1 : HitItem(x, y);
+    const bool changed = tab != hovered_tab_ || hit != hovered_;
     hovered_tab_ = tab;
-    hovered_add_ = add_tab;
     hovered_ = hit;
     return changed;
 }
@@ -2175,7 +2174,7 @@ void GroupWindow::Render() {
 
     const D2D1_RECT_F canvas =
         D2D1::RectF(card.left + 10, card.top + kHeaderH + 2, card.right - 10,
-                    card.bottom - kStatusH - 12);
+                    card.bottom - (show_status_bar_ ? kStatusH + 12 : 10));
     auto canvas_fill = solid(Color(0, 0, 0, 38));
     if (canvas_fill) {
         target->FillRoundedRectangle(rounded(canvas, 12), canvas_fill.Get());
@@ -2193,18 +2192,13 @@ void GroupWindow::Render() {
     int& start_row = ActiveTab().start_row;
 
     const float tab_top = card.top + (kHeaderH - kTabHeight) / 2.0f;
-    const float plus_x = card.right - 14.0f - kPlusSize;
-    const float plus_y = tab_top + (kTabHeight - kPlusSize) / 2.0f;
-    add_tab_hit_ = RECT{static_cast<LONG>(plus_x), static_cast<LONG>(plus_y),
-                        static_cast<LONG>(plus_x + kPlusSize),
-                        static_cast<LONG>(plus_y + kPlusSize)};
     tab_hits_.assign(tabs_.size(), RECT{});
     tab_scroll_left_hit_ = RECT{};
     tab_scroll_right_hit_ = RECT{};
 
     const int tab_count = static_cast<int>(tabs_.size());
     const float tabs_left = card.left + 14.0f;
-    const float tabs_right = plus_x - 8.0f;
+    const float tabs_right = card.right - 14.0f;
     const float tabs_available = std::max(0.0f, tabs_right - tabs_left);
     float tab_w = 0.0f;
     int first_tab = 0;
@@ -2359,22 +2353,6 @@ void GroupWindow::Render() {
                                            static_cast<float>(target_rect.bottom) + 3),
                              guide.Get(), 2.0f);
         }
-    }
-
-    auto plus_fill = solid(Color(255, 255, 255, hovered_add_ ? 30 : 12));
-    if (plus_fill) {
-        target->FillRoundedRectangle(
-            rounded(D2D1::RectF(plus_x, plus_y, plus_x + kPlusSize, plus_y + kPlusSize), 4),
-            plus_fill.Get());
-    }
-    auto plus_ink = solid(hovered_add_ ? Color(243, 243, 243) : Color(166, 166, 166));
-    if (plus_ink) {
-        const float center_x = plus_x + kPlusSize / 2.0f;
-        const float center_y = plus_y + kPlusSize / 2.0f;
-        target->DrawLine(D2D1::Point2F(center_x - 5, center_y),
-                         D2D1::Point2F(center_x + 5, center_y), plus_ink.Get(), 1.5f);
-        target->DrawLine(D2D1::Point2F(center_x, center_y - 5),
-                         D2D1::Point2F(center_x, center_y + 5), plus_ink.Get(), 1.5f);
     }
 
     if (rolled_up_) {
@@ -2534,6 +2512,7 @@ void GroupWindow::Render() {
         }
     }
 
+    if (show_status_bar_) {
     auto status_brush = solid(Color(0, 0, 0, 64));
     if (status_brush) {
         Microsoft::WRL::ComPtr<ID2D1PathGeometry> status_geometry;
@@ -2585,6 +2564,8 @@ void GroupWindow::Render() {
             renderer_->status_right_format.Get(),
             D2D1::RectF(card.left + 18, card.bottom - kStatusH, card.right - 18, card.bottom),
             muted_brush.Get());
+    }
+
     }
 
     PresentTarget();
@@ -2927,7 +2908,6 @@ void GroupWindow::AddTab() {
     ClearSelection();
     hovered_ = -1;
     hovered_tab_ = -1;
-    hovered_add_ = false;
     StartWatchers();
     SyncTabsFromDisk();
     app_.Save();
@@ -2987,7 +2967,6 @@ void GroupWindow::CloseTab(int index) {
     ClearSelection();
     hovered_ = -1;
     hovered_tab_ = -1;
-    hovered_add_ = false;
     StartWatchers();
     SyncTabsFromDisk();
     app_.Save();
@@ -3163,7 +3142,6 @@ void GroupWindow::ReopenClosedTab(int index) {
     ClearSelection();
     hovered_ = -1;
     hovered_tab_ = -1;
-    hovered_add_ = false;
     StartWatchers();
     SyncTabsFromDisk();
     app_.Save();
@@ -3177,7 +3155,6 @@ void GroupWindow::SwitchTab(int index) {
     ClearSelection();
     hovered_ = -1;
     hovered_tab_ = index;
-    hovered_add_ = false;
     app_.Save();
     Render();
 }
@@ -3187,10 +3164,6 @@ int GroupWindow::HitTab(int x, int y) const {
         if (Contains(tab_hits_[i], x, y)) return i;
     }
     return -1;
-}
-
-bool GroupWindow::HitAddTab(int x, int y) const {
-    return Contains(add_tab_hit_, x, y);
 }
 
 GroupWindow::ResizeEdge GroupWindow::HitResizeEdge(int x, int y) const {
@@ -3372,10 +3345,6 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             ScrollTabs(1);
             return 0;
         }
-        if (HitAddTab(x, y)) {
-            AddTab();
-            return 0;
-        }
         const int tab = HitTab(x, y);
         if (tab >= 0) {
             pressed_tab_ = tab;
@@ -3452,9 +3421,8 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
                 if (std::abs(dx) <= kTabDragThreshold && std::abs(dy) <= kTabDragThreshold) {
                     return 0;
                 }
-                if (!locked_ && std::abs(dy) > std::abs(dx)) {
-                    // A vertical drag from the tab strip moves the group;
-                    // horizontal movement keeps tab-reorder behavior.
+                if (!locked_ && (GetKeyState(VK_CONTROL) & 0x8000) == 0) {
+                    // A normal tab drag moves the group; Ctrl+drag reorders tabs.
                     tab_drag_armed_ = false;
                     tab_drag_target_ = -1;
                     pressed_tab_ = -1;
@@ -3550,17 +3518,12 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             const int y =
                 static_cast<int>(std::lround(static_cast<double>(GET_Y_LPARAM(lparam)) / scale));
             const int tab = HitTab(x, y);
-            const bool add_tab = HitAddTab(x, y);
             bool changed = false;
             if (tab != hovered_tab_) {
                 hovered_tab_ = tab;
                 changed = true;
             }
-            if (add_tab != hovered_add_) {
-                hovered_add_ = add_tab;
-                changed = true;
-            }
-            const int hit = (tab >= 0 || add_tab) ? -1 : HitItem(x, y);
+            const int hit = tab >= 0 ? -1 : HitItem(x, y);
             if (hit != hovered_) {
                 hovered_ = hit;
                 changed = true;
@@ -3576,11 +3539,10 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
 
     case WM_MOUSELEAVE:
         tracking_ = false;
-        if (hovered_ != -1 || hovered_tab_ != -1 || hovered_add_) {
+        if (hovered_ != -1 || hovered_tab_ != -1 ) {
             hovered_ = -1;
             hovered_tab_ = -1;
-            hovered_add_ = false;
-            Render();
+                    Render();
         }
         return 0;
 
@@ -3658,7 +3620,6 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             RenameTab(tab);
             return 0;
         }
-        if (HitAddTab(x, y)) return 0;
         const int hit = HitItem(x, y);
         if (hit >= 0) {
             OpenItem(hit);
@@ -3825,8 +3786,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             ClearSelection();
             hovered_ = -1;
             hovered_tab_ = -1;
-            hovered_add_ = false;
-            StartWatchers();
+                    StartWatchers();
             SyncTabsFromDisk();
             app_.Save();
             Render();
@@ -3913,8 +3873,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             ClearSelection();
             hovered_ = -1;
             hovered_tab_ = target_index;
-            hovered_add_ = false;
-            for (const MovedFile& file : result->moved) {
+                    for (const MovedFile& file : result->moved) {
                 AddItemPathToTab(tabs_[target_index], file.destination);
                 if (!SamePath(file.source, file.destination)) {
                     move_journal_.push_back(

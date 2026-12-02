@@ -52,6 +52,7 @@ void TestStateRoundTrip() {
     state.scale = 1.3f;
     state.snap = false;
     state.snap_gap = 12;
+    state.status_bar = false;
     state.ignored_folders.push_back(L"C:\\ignored");
 
     GroupState group;
@@ -113,6 +114,7 @@ void TestStateRoundTrip() {
     Check(parsed.closed_groups[0].active_tab == 0, "closed group active tab clamps");
     Check(parsed.snap_gap == 12, "snap gap survives round-trip");
     Check(!parsed.snap, "snap setting survives round-trip");
+    Check(!parsed.status_bar, "status bar visibility survives round-trip");
     Check(text.find(L"uia=") == std::wstring::npos,
           "removed accessibility setting is not serialized");
     Check(text.find(L"keyboard_nav=") == std::wstring::npos,
