@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ToddRiggins/desktop-secretary-releases/releases/latest">
+  <a href="https://toddriggins.github.io/desktop-secretary-releases/">
     <img alt="Download Desktop Secretary 0.6.2" src="https://img.shields.io/badge/Download-0.6.2-46d39a?style=for-the-badge">
   </a>
   <a href="https://github.com/ToddRiggins/desktop-secretary-releases">
@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ToddRiggins/desktop-secretary-releases/releases/latest"><strong>Download</strong></a> ·
+  <a href="https://toddriggins.github.io/desktop-secretary-releases/"><strong>Download</strong></a> ·
   <a href="#install">Install</a> ·
   <a href="docs/manual.html"><strong>Manual</strong></a> ·
   <a href="#build-from-source"><strong>Build</strong></a> ·
@@ -50,8 +50,9 @@ repository.
 | | |
 |---|---|
 | **Source code** | https://github.com/ToddRiggins/desktop-secretary |
-| **Downloads, release notes, update feed** | https://github.com/ToddRiggins/desktop-secretary-releases |
-| **Latest download** | https://github.com/ToddRiggins/desktop-secretary-releases/releases/latest |
+| **Downloads** | https://toddriggins.github.io/desktop-secretary-releases/ |
+| **Release repository and update feed** | https://github.com/ToddRiggins/desktop-secretary-releases |
+| **Latest download** | https://toddriggins.github.io/desktop-secretary-releases/ |
 | **Manual** | [docs/manual.html](docs/manual.html) |
 
 ## ✨ What it does
@@ -79,13 +80,11 @@ repository.
 
 ## 📦 Install
 
-1. **[Download DesktopSecretary-Setup-0.6.2.exe](https://github.com/ToddRiggins/desktop-secretary-releases/releases/latest/download/DesktopSecretary-Setup-0.6.2.exe)**
-   from the [latest release](https://github.com/ToddRiggins/desktop-secretary-releases/releases/latest).
+1. **[Open the download page](https://toddriggins.github.io/desktop-secretary-releases/)** and download `DesktopSecretary-Setup-0.6.2.exe`.
 2. Run it. The installer is per-user and needs no administrator rights.
 3. Launch **Desktop Secretary** from the Start menu.
 
-Release notes and older installers are listed on the
-[releases page](https://github.com/ToddRiggins/desktop-secretary-releases/releases).
+Release notes are linked from the [download page](https://toddriggins.github.io/desktop-secretary-releases/).
 
 The installer places the app in `%LOCALAPPDATA%\Programs\Desktop Secretary`,
 adds Start-menu and optional desktop shortcuts, and registers an uninstaller in
