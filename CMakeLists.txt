@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(DesktopSecretary VERSION 0.6.9 LANGUAGES CXX RC)
+project(DesktopSecretary VERSION 0.6.10 LANGUAGES CXX RC)
 
 add_executable(desktop-secretary WIN32
     src/main.cpp
@@ -12,6 +12,7 @@ add_executable(desktop-secretary WIN32
     src/core/worker.cpp
     src/core/file_ops.cpp
     src/core/folder_size.cpp
+    src/core/mft_size.cpp
     src/core/layout_math.cpp
     src/core/digest.cpp
     src/core/log.cpp
@@ -65,6 +66,7 @@ add_executable(desktop-secretary-tests
     src/core/state.cpp
     src/core/file_ops.cpp
     src/core/folder_size.cpp
+    src/core/mft_size.cpp
     src/core/layout_math.cpp
     src/core/digest.cpp
     src/update/update_logic.cpp

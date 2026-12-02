@@ -30,6 +30,7 @@
 #include "core/file_ops.h"
 #include "core/folder_size.h"
 #include "core/layout_math.h"
+#include "core/mft_size.h"
 #include "core/strings.h"
 #include "ui/drag_source.h"
 
@@ -1917,6 +1918,7 @@ void GroupWindow::RequestFolderSizes() {
 }
 
 void GroupWindow::InvalidateFolderSizes(Tab& tab) {
+    InvalidateMftCache();
     for (Item& item : tab.items) {
         if (!item.is_folder) continue;
         item.size = 0;
