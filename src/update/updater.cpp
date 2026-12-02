@@ -289,11 +289,44 @@ ReleaseCandidate ParseReleaseCandidate(const std::wstring& json, size_t pos, siz
 
 UpdateCheck QueryLatestRelease(const std::atomic<bool>* cancel = nullptr) {
     UpdateCheck check;
-    const std::wstring path = L"/repos/" + std::wstring(kUpdateRepoOwner) + L"/" +
-                              kUpdateRepoName + L"/releases?per_page=10";
+    const std::wstring base = L"/repos/" + std::wstring(kUpdateRepoOwner) + L"/" +
+                              kUpdateRepoName;
+    const auto apply = [&check](const UpdateSelection& selected) {
+        check.available = true;
+        check.version = selected.version;
+        check.url = selected.url;
+        check.digest = selected.digest;
+    };
+
+    // Prefer the latest-release endpoint: it updates immediately, unlike the
+    // paginated releases list, which can serve a stale snapshot after publishing.
+    std::string latest_body;
+    if (cancel && cancel->load()) return check;
+    if (HttpGet(L"api.github.com", base + L"/releases/latest", latest_body, cancel)) {
+        const std::wstring latest_json = Utf8ToWide(latest_body);
+        if (!latest_json.empty()) {
+            const ReleaseCandidate latest =
+                ParseReleaseCandidate(latest_json, 0, latest_json.size());
+            const UpdateSelection latest_selected = SelectUpdate({latest}, kAppVersion);
+            check.success = true;
+            if (latest_selected.available) {
+                apply(latest_selected);
+                return check;
+            }
+            if (!latest.draft && !latest.prerelease &&
+                IsNewerVersion(latest.version, kAppVersion)) {
+                check.rejected_for_digest = true;
+            }
+        }
+    }
+
+    // Fall back to the list for installations where the latest endpoint is unavailable,
+    // or to pick up a valid newer release if the latest release has no usable asset.
     std::string body;
     if (cancel && cancel->load()) return check;
-    if (!HttpGet(L"api.github.com", path, body, cancel)) return check;
+    if (!HttpGet(L"api.github.com", base + L"/releases?per_page=10", body, cancel)) {
+        return check;
+    }
 
     const std::wstring json = Utf8ToWide(body);
     if (json.empty()) return check;
@@ -311,10 +344,7 @@ UpdateCheck QueryLatestRelease(const std::atomic<bool>* cancel = nullptr) {
 
     const UpdateSelection selected = SelectUpdate(releases, kAppVersion);
     if (selected.available) {
-        check.available = true;
-        check.version = selected.version;
-        check.url = selected.url;
-        check.digest = selected.digest;
+        apply(selected);
     } else {
         for (const ReleaseCandidate& release : releases) {
             if (!release.draft && !release.prerelease &&
@@ -323,32 +353,10 @@ UpdateCheck QueryLatestRelease(const std::atomic<bool>* cancel = nullptr) {
                 break;
             }
         }
-
-        // The release-list endpoint can lag behind a newly published release. Ask the
-        // latest-release endpoint as well so a new update does not appear to be missing.
-        std::string latest_body;
-        const std::wstring latest_path = L"/repos/" + std::wstring(kUpdateRepoOwner) + L"/" +
-                                         kUpdateRepoName + L"/releases/latest";
-        if (HttpGet(L"api.github.com", latest_path, latest_body, cancel)) {
-            const std::wstring latest_json = Utf8ToWide(latest_body);
-            if (!latest_json.empty()) {
-                const ReleaseCandidate latest =
-                    ParseReleaseCandidate(latest_json, 0, latest_json.size());
-                const UpdateSelection latest_selected = SelectUpdate({latest}, kAppVersion);
-                if (latest_selected.available) {
-                    check.available = true;
-                    check.version = latest_selected.version;
-                    check.url = latest_selected.url;
-                    check.digest = latest_selected.digest;
-                } else if (!latest.draft && !latest.prerelease &&
-                           IsNewerVersion(latest.version, kAppVersion)) {
-                    check.rejected_for_digest = true;
-                }
-            }
-        }
     }
     return check;
 }
+
 int AskDialog(HWND owner, const wchar_t* instruction, const wchar_t* content,
               const wchar_t* accept_label, const wchar_t* cancel_label) {
     TASKDIALOG_BUTTON buttons[] = {{IDYES, accept_label}, {IDCANCEL, cancel_label}};
