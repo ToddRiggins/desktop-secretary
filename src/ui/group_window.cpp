@@ -3327,10 +3327,15 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         }
         const int hit = HitItem(x, y);
         if (hit >= 0) {
+            const bool was_selected = IsSelectedPath(Items()[hit].path);
+            collapse_selection_on_release_ = false;
             if ((GetKeyState(VK_CONTROL) & 0x8000) != 0) {
                 ToggleSelection(hit);
             } else if ((GetKeyState(VK_SHIFT) & 0x8000) != 0) {
                 SelectRange(hit);
+            } else if (was_selected) {
+                selected_ = hit;
+                collapse_selection_on_release_ = true;
             } else {
                 SelectOnly(hit);
             }
@@ -3391,12 +3396,14 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
                                    (GetKeyState(VK_LBUTTON) & 0x8000) != 0;
             if (!left_down) {
                 item_drag_armed_ = false;
+                collapse_selection_on_release_ = false;
                 pressed_item_ = -1;
             } else {
                 const int dx = GET_X_LPARAM(lparam) - press_point_.x;
                 const int dy = GET_Y_LPARAM(lparam) - press_point_.y;
                 if (std::abs(dx) > 4 || std::abs(dy) > 4) {
                     item_drag_armed_ = false;
+                    collapse_selection_on_release_ = false;
                     const int index = pressed_item_;
                     pressed_item_ = -1;
                     const std::vector<Item>& items = Items();
@@ -3511,7 +3518,12 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             if (GetCapture() == hwnd_) ReleaseCapture();
             return 0;
         }
+        if (item_drag_armed_ && collapse_selection_on_release_ && pressed_item_ >= 0) {
+            SelectOnly(pressed_item_);
+            Render();
+        }
         item_drag_armed_ = false;
+        collapse_selection_on_release_ = false;
         pressed_item_ = -1;
         if (resizing_ != ResizeEdge::None) {
             resizing_ = ResizeEdge::None;
@@ -3534,6 +3546,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
 
     case WM_CAPTURECHANGED:
         item_drag_armed_ = false;
+        collapse_selection_on_release_ = false;
         pressed_item_ = -1;
         tab_drag_armed_ = false;
         dragging_tab_ = false;
@@ -3554,6 +3567,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
 
     case WM_LBUTTONDBLCLK: {
         item_drag_armed_ = false;
+        collapse_selection_on_release_ = false;
         pressed_item_ = -1;
         const float scale = TotalScale();
         const int x = static_cast<int>(std::lround(static_cast<double>(GET_X_LPARAM(lparam)) / scale));

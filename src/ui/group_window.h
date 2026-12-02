@@ -234,6 +234,7 @@ private:
     int pressed_item_ = -1;
     POINT press_point_{};
     bool item_drag_armed_ = false;
+    bool collapse_selection_on_release_ = false;
     int pending_operations_ = 0;
     std::vector<MoveJournalEntry> move_journal_;
     Microsoft::WRL::ComPtr<IContextMenu2> shell_menu2_;
