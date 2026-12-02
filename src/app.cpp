@@ -51,6 +51,51 @@ UINT TaskbarCreatedMessage() {
     return message;
 }
 
+bool FolderHasEntries(const std::wstring& folder) {
+    if (folder.empty()) return false;
+    WIN32_FIND_DATAW data{};
+    HANDLE find = FindFirstFileW((folder + L"\\*").c_str(), &data);
+    if (find == INVALID_HANDLE_VALUE) return false;
+    bool has_entries = false;
+    do {
+        if (wcscmp(data.cFileName, L".") == 0 || wcscmp(data.cFileName, L"..") == 0) {
+            continue;
+        }
+        has_entries = true;
+        break;
+    } while (FindNextFileW(find, &data));
+    FindClose(find);
+    return has_entries;
+}
+
+bool IsEmptyRecoveredTab(const TabState& tab) {
+    if (!tab.paths.empty()) return false;
+    return tab.folder.empty() || !FolderHasEntries(tab.folder);
+}
+
+bool PruneEmptyRecoveredGroups(std::vector<GroupState>& groups) {
+    bool changed = false;
+    for (auto it = groups.begin(); it != groups.end();) {
+        if (it->title != L"Recovered") {
+            ++it;
+            continue;
+        }
+        const size_t before = it->tabs.size();
+        it->tabs.erase(std::remove_if(it->tabs.begin(), it->tabs.end(), IsEmptyRecoveredTab),
+                       it->tabs.end());
+        if (it->tabs.size() != before) changed = true;
+        if (it->tabs.empty()) {
+            it = groups.erase(it);
+            changed = true;
+            continue;
+        }
+        it->active_tab = std::clamp(it->active_tab, 0, static_cast<int>(it->tabs.size()) - 1);
+        ++it;
+    }
+    return changed;
+}
+
+
 }  // namespace
 
 App::App(HINSTANCE instance) : instance_(instance) {}
@@ -96,6 +141,9 @@ bool App::Init() {
             LogLine(L"state unreadable; no backup available");
         }
     }
+    const bool pruned_recovered = PruneEmptyRecoveredGroups(state.groups);
+    if (pruned_recovered) LogLine(L"pruned empty auto-recovered tabs");
+
     user_scale_ = std::clamp(state.scale, 0.8f, 1.5f);
     snap_enabled_ = state.snap;
     snap_gap_ = std::clamp(state.snap_gap, 0, 48);
@@ -106,7 +154,7 @@ bool App::Init() {
     AddTray();
 
     bool created_default = false;
-    if (state.groups.empty() && closed_groups_.empty()) {
+    if (state.groups.empty() && (closed_groups_.empty() || pruned_recovered)) {
         RECT work{};
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
         GroupState group;
@@ -141,7 +189,7 @@ bool App::Init() {
     const bool recovered = RecoverOrphanedTabs();
     if (groups_.empty() && closed_groups_.empty()) return false;
 
-    bool needs_save = created_default || recovered || recovered_from_backup;
+    bool needs_save = created_default || recovered || recovered_from_backup || pruned_recovered;
     for (const std::unique_ptr<GroupWindow>& group : groups_) {
         if (group->needs_save()) needs_save = true;
     }
@@ -350,6 +398,7 @@ bool App::RecoverOrphanedTabs() {
             continue;
         }
         const std::wstring folder = root + L"\\" + data.cFileName;
+        if (!FolderHasEntries(folder)) continue;
         bool is_known = false;
         for (const std::wstring& item : known) {
             if (SamePath(item, folder)) {
