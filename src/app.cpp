@@ -1201,7 +1201,6 @@ AppState App::BuildState() const {
 
 void App::Save() {
     if (host_) KillTimer(host_, kSaveTimer);
-    SaveFolderSizeCache();
     const AppState state = BuildState();
     if (!SaveState(state)) {
         LogLine(L"state save failed");
@@ -1253,6 +1252,7 @@ void App::Shutdown() {
     stopping_ = true;
     if (host_) KillTimer(host_, kSaveTimer);
     Save();
+    SaveFolderSizeCache();
     for (std::unique_ptr<GroupWindow>& group : groups_) {
         group->Destroy();
     }

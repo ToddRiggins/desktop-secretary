@@ -1904,6 +1904,7 @@ void GroupWindow::RebuildOrder(Tab& tab) {
                     if (const auto cached = GetFolderSizeCache(item.path);
                         cached && cached->modified == item.folder_modified) {
                         item.size = cached->size;
+                        item.size_index = cached->index;
                         item.size_loaded = true;
                         item.size_pending = false;
                     }
@@ -2245,7 +2246,6 @@ void GroupWindow::ApplyFileChanges(const std::vector<FileChange>& changes) {
     std::vector<bool> changed_tabs(tabs_.size(), false);
     bool any_changed = false;
     bool nested_refresh = false;
-    bool cache_updated = false;
 
     for (const FileChange& change : changes) {
         const int tab_index = FindTabByFolder(change.tab_folder);
@@ -2385,8 +2385,8 @@ void GroupWindow::ApplyFileChanges(const std::vector<FileChange>& changes) {
                     index->direct.emplace(change.path, 0);
                     index->recursive.emplace(change.path, 0);
                     update_folder_modified();
-                    PutFolderSizeCache(folder.path, folder.size, folder.folder_modified);
-                    cache_updated = true;
+                    PutFolderSizeCache(folder.path, folder.size, folder.folder_modified,
+                                       folder.size_index);
                     updated = true;
                 } else if (change.action == FILE_ACTION_REMOVED ||
                            change.action == FILE_ACTION_RENAMED_OLD_NAME) {
@@ -2404,8 +2404,12 @@ void GroupWindow::ApplyFileChanges(const std::vector<FileChange>& changes) {
                     EraseDirectoryIndex(*index, change.path);
                     apply_delta(-static_cast<long long>(removed));
                     update_folder_modified();
-                    PutFolderSizeCache(folder.path, folder.size, folder.folder_modified);
-                    cache_updated = true;
+                    PutFolderSizeCache(folder.path, folder.size, folder.folder_modified,
+                                       folder.size_index);
+                    updated = true;
+                } else if (change.action == FILE_ACTION_MODIFIED) {
+                    // A directory timestamp changes when a child changes; the
+                    // child event carries the size delta. Ignore this duplicate.
                     updated = true;
                 } else {
                     fallback();
@@ -2417,8 +2421,8 @@ void GroupWindow::ApplyFileChanges(const std::vector<FileChange>& changes) {
                     continue;
                 }
                 update_folder_modified();
-                PutFolderSizeCache(folder.path, folder.size, folder.folder_modified);
-                cache_updated = true;
+                PutFolderSizeCache(folder.path, folder.size, folder.folder_modified,
+                                   folder.size_index);
                 updated = true;
             }
 
@@ -2559,7 +2563,6 @@ void GroupWindow::ApplyFileChanges(const std::vector<FileChange>& changes) {
     } else {
         RequestFolderSizes();
     }
-    if (cache_updated) SaveFolderSizeCache();
     needs_save_ = true;
     app_.NotifyFilesMoved();
     Render();
@@ -4320,7 +4323,8 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
                 item.size_index = result->index;
                 item.size_loaded = true;
                 item.size_pending = false;
-                PutFolderSizeCache(item.path, result->size, result->modified);
+                PutFolderSizeCache(item.path, result->size, result->modified,
+                                   result->index);
                 cache_updated = true;
                 tab_changed = true;
             }
