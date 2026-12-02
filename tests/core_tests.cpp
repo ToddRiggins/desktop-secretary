@@ -6,6 +6,7 @@
 
 #include "core/digest.h"
 #include "core/file_ops.h"
+#include "core/folder_size.h"
 #include "core/layout_math.h"
 #include "core/state.h"
 #include "update/update_logic.h"
@@ -224,6 +225,22 @@ void TestMoveCollision() {
     RemoveTempDir(root);
 }
 
+void TestRecursiveFolderSize() {
+    const std::wstring root = TempPath(L"DesktopSecretaryFolderSizeTest");
+    const std::wstring nested = root + L"\\nested";
+    CreateDirectoryW(root.c_str(), nullptr);
+    CreateDirectoryW(nested.c_str(), nullptr);
+    const std::wstring top_file = root + L"\\top.txt";
+    const std::wstring nested_file = nested + L"\\nested.txt";
+    Check(WriteText(top_file, "abc"), "write top size file");
+    Check(WriteText(nested_file, "12345"), "write nested size file");
+    Check(FolderSizeRecursive(root) == 8, "recursive folder size includes nested files");
+    DeleteFileW(top_file.c_str());
+    DeleteFileW(nested_file.c_str());
+    RemoveDirectoryW(nested.c_str());
+    RemoveDirectoryW(root.c_str());
+}
+
 void TestResizeGeometry() {
     CardResizeInput input;
     input.card_w = 500;
@@ -269,6 +286,7 @@ int main() {
     TestUpdateDecisions();
     TestDigest();
     TestMoveCollision();
+    TestRecursiveFolderSize();
     TestResizeGeometry();
 
     if (failures != 0) {

@@ -28,6 +28,7 @@
 #include "core/app_paths.h"
 #include "core/desktop.h"
 #include "core/file_ops.h"
+#include "core/folder_size.h"
 #include "core/layout_math.h"
 #include "core/strings.h"
 #include "ui/drag_source.h"
@@ -129,7 +130,14 @@ constexpr UINT kDropCompleteMessage = WM_APP + 21;
 constexpr UINT kMoveItemCompleteMessage = WM_APP + 22;
 constexpr UINT kUndoCompleteMessage = WM_APP + 23;
 constexpr UINT kFilesChangedMessage = WM_APP + 24;
+constexpr UINT kFolderSizeMessage = WM_APP + 25;
 constexpr UINT kRemoveCompleteMessage = WM_APP + 26;
+
+struct FolderSizeResult {
+    std::wstring path;
+    unsigned long long size = 0;
+    unsigned long long generation = 0;
+};
 
 constexpr float kFontScales[] = {0.9f, 1.0f, 1.15f, 1.3f};
 constexpr const wchar_t* kFontLabels[] = {L"Small", L"Normal", L"Large", L"Extra large"};
@@ -950,6 +958,7 @@ void GroupWindow::SetStatusBarVisible(bool visible) {
     show_status_bar_ = visible;
     tab_scroll_to_active_ = true;
     Render();
+    RequestFolderSizes();
 }
 
 RECT GroupWindow::CardRect() const {
@@ -1160,6 +1169,7 @@ void GroupWindow::AddItemPathToTab(Tab& tab, const std::wstring& path) {
     item.icon_available = true;
     tab.items.push_back(std::move(item));
     RebuildOrder(tab);
+    RequestFolderSizes();
 }
 
 void GroupWindow::AddItemPath(const std::wstring& path) {
@@ -1792,13 +1802,29 @@ void GroupWindow::RebuildOrder(Tab& tab) {
     for (int i = 0; i < static_cast<int>(tab.items.size()); ++i) {
         Item& item = tab.items[i];
         WIN32_FILE_ATTRIBUTE_DATA data{};
+        const bool was_folder = item.is_folder;
+        const bool had_loaded_size = item.size_loaded;
+        const unsigned long long previous_size = item.size;
         item.size = 0;
         item.is_folder = false;
         if (GetFileAttributesExW(item.path.c_str(), GetFileExInfoStandard, &data)) {
             item.is_folder = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-            item.size = (static_cast<unsigned long long>(data.nFileSizeHigh) << 32) |
-                        data.nFileSizeLow;
+            if (item.is_folder) {
+                // A recursive folder size survives sorting/filtering; only a
+                // fresh item (or an invalidated one) starts at zero.
+                item.size_loaded = was_folder && had_loaded_size;
+                item.size = item.size_loaded ? previous_size : 0;
+                if (!was_folder) item.size_pending = false;
+            } else {
+                item.size = (static_cast<unsigned long long>(data.nFileSizeHigh) << 32) |
+                            data.nFileSizeLow;
+                item.size_loaded = true;
+                item.size_pending = false;
+            }
             tab.total_size += item.size;
+        } else {
+            item.size_loaded = false;
+            item.size_pending = false;
         }
         if (!NameContains(item.name, tab.filter)) continue;
         SortEntry entry;
@@ -1850,9 +1876,7 @@ void GroupWindow::RebuildOrder(Tab& tab) {
                              if (result == 0) result = compare_names(left, right);
                              break;
                          case SortField::Size:
-                             if (left.folder) {
-                                 result = compare_names(left, right);
-                             } else if (left.size.QuadPart != right.size.QuadPart) {
+                             if (left.size.QuadPart != right.size.QuadPart) {
                                  result = left.size.QuadPart < right.size.QuadPart ? -1 : 1;
                              } else {
                                  result = compare_names(left, right);
@@ -1867,6 +1891,41 @@ void GroupWindow::RebuildOrder(Tab& tab) {
     tab.order.clear();
     tab.order.reserve(entries.size());
     for (const SortEntry& entry : entries) tab.order.push_back(entry.index);
+}
+
+void GroupWindow::RequestFolderSizes() {
+    if (!hwnd_ || !show_status_bar_) return;
+    const HWND target = hwnd_;
+    for (Tab& tab : tabs_) {
+        for (Item& item : tab.items) {
+            if (!item.is_folder || item.size_loaded || item.size_pending) continue;
+            item.size_pending = true;
+            const std::wstring path = item.path;
+            const unsigned long long generation = item.size_generation;
+            if (!app_.PostSizeTask([target, path, generation] {
+                    auto* result =
+                        new FolderSizeResult{path, FolderSizeRecursive(path), generation};
+                    if (!PostMessageW(target, kFolderSizeMessage, 0,
+                                      reinterpret_cast<LPARAM>(result))) {
+                        delete result;
+                    }
+                })) {
+                item.size_pending = false;
+            }
+        }
+    }
+}
+
+void GroupWindow::InvalidateFolderSizes(Tab& tab) {
+    for (Item& item : tab.items) {
+        if (!item.is_folder) continue;
+        item.size = 0;
+        item.size_loaded = false;
+        item.size_pending = false;
+        ++item.size_generation;
+    }
+    tab.total_size = 0;
+    for (const Item& item : tab.items) tab.total_size += item.size;
 }
 bool GroupWindow::IsSelectedPath(const std::wstring& path) const {
     for (const std::wstring& selected : selected_paths_) {
@@ -2054,12 +2113,14 @@ void GroupWindow::SyncTabsFromDisk() {
         }
 
         if (changed) {
+            InvalidateFolderSizes(tab);
             RebuildOrder(tab);
             needs_save_ = true;
             any_changed = true;
         }
     }
 
+    RequestFolderSizes();
     if (!any_changed) return;
     ClearSelection();
     hovered_ = -1;
@@ -2592,6 +2653,14 @@ void GroupWindow::Render() {
         } else if (ActiveTab().total_size > 0) {
             right_string += L" · " + FormatByteSize(ActiveTab().total_size);
         }
+        bool size_pending = false;
+        for (const Item& item : items) {
+            if (item.is_folder && item.size_pending) {
+                size_pending = true;
+                break;
+            }
+        }
+        if (size_pending) right_string += L" · …";
         if (!ActiveTab().filter.empty()) {
             right_string += L" · Filter: ";
             right_string += ActiveTab().filter;
@@ -3195,6 +3264,7 @@ void GroupWindow::SwitchTab(int index) {
     hovered_tab_ = index;
     app_.Save();
     Render();
+    RequestFolderSizes();
 }
 
 int GroupWindow::HitTab(int x, int y) const {
@@ -3779,6 +3849,32 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case kFilesChangedMessage:
         SyncTabsFromDisk();
         return 0;
+
+    case kFolderSizeMessage: {
+        auto* result = reinterpret_cast<FolderSizeResult*>(lparam);
+        if (!result) return 0;
+        bool changed = false;
+        for (Tab& tab : tabs_) {
+            bool tab_changed = false;
+            for (Item& item : tab.items) {
+                if (!item.is_folder || !SamePath(item.path, result->path)) continue;
+                if (item.size_generation != result->generation) continue;
+                item.size = result->size;
+                item.size_loaded = true;
+                item.size_pending = false;
+                tab_changed = true;
+            }
+            if (tab_changed) {
+                // Re-sort so size ordering and the status-bar total include
+                // the recursive folder size.
+                RebuildOrder(tab);
+                changed = true;
+            }
+        }
+        delete result;
+        if (changed) Render();
+        return 0;
+    }
 
     case kRemoveCompleteMessage: {
         auto* result = reinterpret_cast<RemoveResult*>(lparam);

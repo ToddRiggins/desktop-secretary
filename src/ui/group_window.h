@@ -68,6 +68,9 @@ private:
         unsigned long long icon_generation = 0;
         unsigned long long size = 0;
         bool is_folder = false;
+        bool size_loaded = false;
+        bool size_pending = false;
+        unsigned long long size_generation = 0;
         Microsoft::WRL::ComPtr<IDWriteTextLayout> text_layout;
         float text_layout_width = 0.0f;
         unsigned long long text_layout_generation = 0;
@@ -149,6 +152,8 @@ private:
     void ScrollTabs(int delta);
     bool UpdateHoverFromCursor();
     void RebuildOrder(Tab& tab);
+    void RequestFolderSizes();
+    void InvalidateFolderSizes(Tab& tab);
     void StartWatchers();
     void StopWatchers();
     void SyncTabsFromDisk();

@@ -1242,6 +1242,10 @@ bool App::PostIconTask(std::function<void()> task) {
     return icon_worker_.Post(std::move(task));
 }
 
+bool App::PostSizeTask(std::function<void()> task) {
+    return size_worker_.Post(std::move(task));
+}
+
 void App::Shutdown() {
     if (stopping_) return;
     stopping_ = true;

@@ -41,6 +41,7 @@ public:
     void ShowDiagnosticsMenu(HWND owner);
     bool PostFileTask(std::function<void()> task);
     bool PostIconTask(std::function<void()> task);
+    bool PostSizeTask(std::function<void()> task);
     void Save();
     void RequestQuit();
     void BeginGroupDrag(GroupWindow& moving);
@@ -117,4 +118,5 @@ private:
     std::vector<RECT> snap_guides_;
     Worker file_worker_;
     Worker icon_worker_;
+    Worker size_worker_;
 };
