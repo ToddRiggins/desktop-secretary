@@ -834,6 +834,178 @@ POINT App::SnapGroupPosition(GroupWindow& moving, int left, int top) {
     return result;
 }
 
+RECT App::SnapGroupResize(GroupWindow& resizing, RECT window, bool left, bool right,
+                              bool top, bool bottom, int min_w, int min_h) {
+    if (!snap_enabled_ || !resizing.hwnd() ||
+        (GetKeyState(VK_SHIFT) & 0x8000) != 0) {
+        HideSnapGuides();
+        return window;
+    }
+
+    RECT current_window{};
+    if (!GetWindowRect(resizing.hwnd(), &current_window)) {
+        HideSnapGuides();
+        return window;
+    }
+    const RECT current_card = resizing.CardRect();
+    const int shadow = current_card.left - current_window.left;
+    if (shadow < 0 || current_card.right <= current_card.left ||
+        current_card.bottom <= current_card.top) {
+        HideSnapGuides();
+        return window;
+    }
+
+    int card_left = window.left + shadow;
+    int card_top = window.top + shadow;
+    int card_right = window.right - shadow;
+    int card_bottom = window.bottom - shadow;
+    if (card_right <= card_left || card_bottom <= card_top) {
+        HideSnapGuides();
+        return window;
+    }
+
+    const int threshold = std::max(1, (shadow * 12 + 14) / 28);
+    const int gap = std::max(0, snap_gap_);
+    RECT proposed{card_left, card_top, card_right, card_bottom};
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
+    const bool have_work =
+        GetMonitorInfoW(MonitorFromRect(&proposed, MONITOR_DEFAULTTONEAREST), &monitor) != FALSE;
+
+    int best_left = threshold + 1;
+    int best_right = threshold + 1;
+    int best_top = threshold + 1;
+    int best_bottom = threshold + 1;
+    int guide_left = 0;
+    int guide_right = 0;
+    int guide_top = 0;
+    int guide_bottom = 0;
+    bool found_left = false;
+    bool found_right = false;
+    bool found_top = false;
+    bool found_bottom = false;
+    const auto abs_value = [](int value) { return value < 0 ? -value : value; };
+
+    const auto consider_left = [&](int candidate) {
+        if (!left) return;
+        const int delta = candidate - card_left;
+        if (abs_value(delta) <= threshold && abs_value(delta) < abs_value(best_left)) {
+            best_left = delta;
+            guide_left = candidate;
+            found_left = true;
+        }
+    };
+    const auto consider_right = [&](int candidate) {
+        if (!right) return;
+        const int delta = candidate - card_right;
+        if (abs_value(delta) <= threshold && abs_value(delta) < abs_value(best_right)) {
+            best_right = delta;
+            guide_right = candidate;
+            found_right = true;
+        }
+    };
+    const auto consider_top = [&](int candidate) {
+        if (!top) return;
+        const int delta = candidate - card_top;
+        if (abs_value(delta) <= threshold && abs_value(delta) < abs_value(best_top)) {
+            best_top = delta;
+            guide_top = candidate;
+            found_top = true;
+        }
+    };
+    const auto consider_bottom = [&](int candidate) {
+        if (!bottom) return;
+        const int delta = candidate - card_bottom;
+        if (abs_value(delta) <= threshold && abs_value(delta) < abs_value(best_bottom)) {
+            best_bottom = delta;
+            guide_bottom = candidate;
+            found_bottom = true;
+        }
+    };
+
+    const auto consider_card = [&](const RECT& other) {
+        if (other.right <= other.left || other.bottom <= other.top) return;
+        consider_left(other.left);
+        consider_left(other.right + gap);
+        consider_right(other.right);
+        consider_right(other.left - gap);
+        consider_top(other.top);
+        consider_top(other.bottom + gap);
+        consider_bottom(other.bottom);
+        consider_bottom(other.top - gap);
+    };
+
+    if (have_work) {
+        consider_left(monitor.rcWork.left + gap);
+        consider_right(monitor.rcWork.right - gap);
+        consider_top(monitor.rcWork.top + gap);
+        consider_bottom(monitor.rcWork.bottom - gap);
+    }
+    for (const std::unique_ptr<GroupWindow>& group : groups_) {
+        if (group.get() == &resizing || !group->hwnd() ||
+            !IsWindowVisible(group->hwnd())) {
+            continue;
+        }
+        consider_card(group->CardRect());
+    }
+
+    if (found_left && card_right - (card_left + best_left) >= min_w) {
+        card_left += best_left;
+    } else {
+        found_left = false;
+    }
+    if (found_right && (card_right + best_right) - card_left >= min_w) {
+        card_right += best_right;
+    } else {
+        found_right = false;
+    }
+    if (found_top && card_bottom - (card_top + best_top) >= min_h) {
+        card_top += best_top;
+    } else {
+        found_top = false;
+    }
+    if (found_bottom && (card_bottom + best_bottom) - card_top >= min_h) {
+        card_bottom += best_bottom;
+    } else {
+        found_bottom = false;
+    }
+
+    RECT result{card_left - shadow, card_top - shadow, card_right + shadow,
+                card_bottom + shadow};
+    int guide_top_bound = monitor.rcWork.top;
+    int guide_bottom_bound = monitor.rcWork.bottom;
+    int guide_left_bound = monitor.rcWork.left;
+    int guide_right_bound = monitor.rcWork.right;
+    if (!have_work) {
+        guide_left_bound = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        guide_top_bound = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        guide_right_bound = guide_left_bound + GetSystemMetrics(SM_CXVIRTUALSCREEN);
+        guide_bottom_bound = guide_top_bound + GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    }
+
+    std::vector<RECT> guides;
+    if (found_left) {
+        guides.push_back(RECT{guide_left, guide_top_bound, guide_left + 1, guide_bottom_bound});
+    }
+    if (found_right) {
+        guides.push_back(
+            RECT{guide_right, guide_top_bound, guide_right + 1, guide_bottom_bound});
+    }
+    if (found_top) {
+        guides.push_back(RECT{guide_left_bound, guide_top, guide_right_bound, guide_top + 1});
+    }
+    if (found_bottom) {
+        guides.push_back(
+            RECT{guide_left_bound, guide_bottom, guide_right_bound, guide_bottom + 1});
+    }
+    if (guides.empty()) {
+        HideSnapGuides();
+    } else {
+        ShowSnapGuides(guides);
+    }
+    return result;
+}
+
 void App::CreateSnapOverlay() {
     if (snap_overlay_) return;
     static ATOM atom = 0;
@@ -1083,6 +1255,10 @@ void App::BeginGroupDrag(GroupWindow&) {
 void App::EndGroupDrag() {
     drag_cards_valid_ = false;
     drag_cards_.clear();
+    HideSnapGuides();
+}
+
+void App::EndGroupResize() {
     HideSnapGuides();
 }
 

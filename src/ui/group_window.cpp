@@ -3249,15 +3249,31 @@ void GroupWindow::UpdateResize(POINT cursor) {
     input.max_h = kMaxCardH;
     input.shadow = kShadow;
     input.scale = static_cast<double>(scale);
+    const bool left_edge = input.left;
+    const bool right_edge = input.right;
+    const bool top_edge = input.top;
+    const bool bottom_edge = input.bottom;
     const CardResizeOutput output = ComputeCardResize(input);
+    const RECT proposed{output.window_left, output.window_top,
+                        output.window_left + output.window_width,
+                        output.window_top + output.window_height};
+    const RECT adjusted =
+        app_.SnapGroupResize(*this, proposed, left_edge, right_edge, top_edge, bottom_edge,
+                             S(kMinCardW), S(kMinCardH));
 
-    card_w_ = output.card_w;
-    card_h_ = output.card_h;
+    const int shadow_px = S(kShadow);
+    card_w_ = std::clamp(
+        static_cast<int>(std::lround(
+            static_cast<double>(adjusted.right - adjusted.left - shadow_px * 2) / scale)),
+        kMinCardW, kMaxCardW);
+    card_h_ = std::clamp(
+        static_cast<int>(std::lround(
+            static_cast<double>(adjusted.bottom - adjusted.top - shadow_px * 2) / scale)),
+        kMinCardH, kMaxCardH);
     expanded_h_ = card_h_;
     tab_scroll_to_active_ = true;
-    SetWindowPos(hwnd_, nullptr, output.window_left, output.window_top,
-                 output.window_width, output.window_height,
-                 SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(hwnd_, nullptr, adjusted.left, adjusted.top, adjusted.right - adjusted.left,
+                 adjusted.bottom - adjusted.top, SWP_NOZORDER | SWP_NOACTIVATE);
     Render();
 }
 
@@ -3590,6 +3606,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (resizing_ != ResizeEdge::None) {
             resizing_ = ResizeEdge::None;
             ReleaseCapture();
+            app_.EndGroupResize();
             app_.Save();
             return 0;
         }
@@ -3616,6 +3633,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         pressed_tab_ = -1;
         if (resizing_ != ResizeEdge::None) {
             resizing_ = ResizeEdge::None;
+            app_.EndGroupResize();
         }
         if (dragging_scroll_) {
             dragging_scroll_ = false;

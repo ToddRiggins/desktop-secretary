@@ -45,9 +45,12 @@ public:
     void RequestQuit();
     void BeginGroupDrag(GroupWindow& moving);
     void EndGroupDrag();
+    void EndGroupResize();
     void NotifyGroupClosed(GroupWindow* group);
     void NotifyGroupRemoved(GroupWindow* group);
     POINT SnapGroupPosition(GroupWindow& moving, int left, int top);
+    RECT SnapGroupResize(GroupWindow& resizing, RECT window, bool left, bool right,
+                         bool top, bool bottom, int min_w, int min_h);
     void AppendGroupsMenu(HMENU menu, HWND exclude) const;
     bool HandleGroupsMenuCommand(UINT command);
 
