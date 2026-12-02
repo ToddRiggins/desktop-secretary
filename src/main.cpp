@@ -12,6 +12,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     HANDLE mutex = CreateMutexW(nullptr, TRUE, mutex_name);
     if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
         if (HWND existing = FindWindowW(kHostWindowClass, AppDisplayName())) {
+            AllowSetForegroundWindow(ASFW_ANY);
             PostMessageW(existing, kActivateMessage, 0, 0);
         }
         CloseHandle(mutex);

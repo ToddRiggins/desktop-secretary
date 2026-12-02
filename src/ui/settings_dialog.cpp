@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <string>
 
 #include "app.h"
@@ -20,6 +21,7 @@ constexpr const wchar_t* kFontLabels[] = {L"Small", L"Normal", L"Large", L"Extra
 constexpr int kFontCombo = 100;
 constexpr int kStartupCheck = 101;
 constexpr int kSnapCheck = 102;
+constexpr int kGapEdit = 103;
 
 bool CurrentStartupCommand(std::wstring& command) {
     wchar_t path[MAX_PATH] = {};
@@ -118,6 +120,8 @@ struct SettingsState {
     HWND combo = nullptr;
     HWND startup = nullptr;
     HWND snap = nullptr;
+    HWND gap_label = nullptr;
+    HWND gap_edit = nullptr;
     HWND hint = nullptr;
     HWND ok = nullptr;
     HWND cancel = nullptr;
@@ -126,7 +130,8 @@ struct SettingsState {
 
 void LayoutSettings(HWND window, SettingsState* state) {
     if (!window || !state || !state->label || !state->combo || !state->startup ||
-        !state->snap || !state->hint || !state->ok || !state->cancel) {
+        !state->snap || !state->gap_label || !state->gap_edit || !state->hint ||
+        !state->ok || !state->cancel) {
         return;
     }
 
@@ -146,11 +151,14 @@ void LayoutSettings(HWND window, SettingsState* state) {
                  px(24), flags);
     SetWindowPos(state->snap, nullptr, margin, px(86), client_width - margin * 2, px(24),
                  flags);
-    SetWindowPos(state->hint, nullptr, margin, px(116), client_width - margin * 2, px(20),
+    SetWindowPos(state->gap_label, nullptr, margin, px(116), px(100), px(22), flags);
+    SetWindowPos(state->gap_edit, nullptr, margin + px(104), px(112), px(60), px(24),
                  flags);
-    SetWindowPos(state->ok, nullptr, client_width - margin - px(84), px(142), px(84),
+    SetWindowPos(state->hint, nullptr, margin, px(144), client_width - margin * 2, px(20),
+                 flags);
+    SetWindowPos(state->ok, nullptr, client_width - margin - px(84), px(170), px(84),
                  px(28), flags);
-    SetWindowPos(state->cancel, nullptr, client_width - margin * 2 - px(84) * 2, px(142),
+    SetWindowPos(state->cancel, nullptr, client_width - margin * 2 - px(84) * 2, px(170),
                  px(84), px(28), flags);
 }
 
@@ -197,6 +205,9 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wparam, LPARAM l
             }
             state->app->SetSnapEnabled(
                 IsDlgButtonChecked(window, kSnapCheck) == BST_CHECKED);
+            wchar_t gap_text[16] = {};
+            GetWindowTextW(state->gap_edit, gap_text, 16);
+            state->app->SetSnapGap(static_cast<int>(wcstol(gap_text, nullptr, 10)));
             state->done = true;
             DestroyWindow(window);
             return 0;
@@ -247,7 +258,7 @@ void ShowSettingsDialog(HWND owner, App& app) {
     };
 
     const int client_width = px(360);
-    const int client_height = px(180);
+    const int client_height = px(210);
     const DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU;
     RECT rect{0, 0, client_width, client_height};
     AdjustWindowRectExForDpi(&rect, style, FALSE, WS_EX_DLGMODALFRAME, dpi);
@@ -281,6 +292,14 @@ void ShowSettingsDialog(HWND owner, App& app) {
         client_width - margin * 2, px(24), dialog,
         reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStartupCheck)),
         GetModuleHandleW(nullptr), nullptr);
+    state.gap_label = CreateWindowExW(0, L"STATIC", L"Snap gap (px)", WS_CHILD | WS_VISIBLE,
+                                      margin, px(116), px(100), px(22), dialog, nullptr,
+                                      GetModuleHandleW(nullptr), nullptr);
+    state.gap_edit = CreateWindowExW(0, L"EDIT", L"",
+                                     WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_NUMBER,
+                                     margin + px(104), px(112), px(60), px(24), dialog,
+                                     reinterpret_cast<HMENU>(static_cast<INT_PTR>(kGapEdit)),
+                                     GetModuleHandleW(nullptr), nullptr);
     state.snap = CreateWindowExW(
         0, L"BUTTON", L"Snap groups to edges (Shift bypasses)",
         WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, margin, px(86),
@@ -289,21 +308,22 @@ void ShowSettingsDialog(HWND owner, App& app) {
         GetModuleHandleW(nullptr), nullptr);
     state.hint = CreateWindowExW(
         0, L"STATIC", L"Changes apply immediately.", WS_CHILD | WS_VISIBLE,
-        margin, px(116), client_width - margin * 2, px(20), dialog, nullptr,
+        margin, px(144), client_width - margin * 2, px(20), dialog, nullptr,
         GetModuleHandleW(nullptr), nullptr);
     state.ok = CreateWindowExW(0, L"BUTTON", L"OK",
                               WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
-                              client_width - margin - px(84), px(142), px(84), px(28), dialog,
+                              client_width - margin - px(84), px(170), px(84), px(28), dialog,
                               reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDOK)),
                               GetModuleHandleW(nullptr), nullptr);
     state.cancel = CreateWindowExW(0, L"BUTTON", L"Cancel",
                                    WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                                   client_width - margin * 2 - px(84) * 2, px(142), px(84),
+                                   client_width - margin * 2 - px(84) * 2, px(170), px(84),
                                    px(28), dialog,
                                    reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDCANCEL)),
                                    GetModuleHandleW(nullptr), nullptr);
-    if (!state.label || !state.combo || !state.startup || !state.snap || !state.hint ||
-        !state.ok || !state.cancel) {
+    if (!state.label || !state.combo || !state.startup || !state.snap ||
+        !state.gap_label || !state.gap_edit || !state.hint || !state.ok ||
+        !state.cancel) {
         DestroyWindow(dialog);
         return;
     }
@@ -313,6 +333,8 @@ void ShowSettingsDialog(HWND owner, App& app) {
     SendMessageW(state.combo, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     SendMessageW(state.startup, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     SendMessageW(state.snap, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    SendMessageW(state.gap_label, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    SendMessageW(state.gap_edit, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     SendMessageW(state.hint, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     SendMessageW(state.ok, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     SendMessageW(state.cancel, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
@@ -321,6 +343,9 @@ void ShowSettingsDialog(HWND owner, App& app) {
         SendMessageW(state.combo, CB_ADDSTRING, 0,
                      reinterpret_cast<LPARAM>(kFontLabels[i]));
     }
+    wchar_t gap_text[16];
+    swprintf_s(gap_text, L"%d", app.snap_gap());
+    SetWindowTextW(state.gap_edit, gap_text);
     int current = 0;
     float best = 100.0f;
     for (int i = 0; i < 4; ++i) {

@@ -33,6 +33,11 @@ public:
     void ShowAbout(HWND owner) const;
     void CheckForUpdates(HWND owner);
     void NotifyFilesMoved();
+    void SaveLayoutSnapshot();
+    void RestoreLayoutSnapshot();
+    void ExportState();
+    void RestoreStateBackup();
+    void ShowDiagnosticsMenu(HWND owner);
     bool PostFileTask(std::function<void()> task);
     bool PostIconTask(std::function<void()> task);
     void Save();
@@ -40,15 +45,19 @@ public:
     void BeginGroupDrag(GroupWindow& moving);
     void EndGroupDrag();
     void NotifyGroupClosed(GroupWindow* group);
-    POINT SnapGroupPosition(GroupWindow& moving, int left, int top) const;
+    POINT SnapGroupPosition(GroupWindow& moving, int left, int top);
     void AppendGroupsMenu(HMENU menu, HWND exclude) const;
     bool HandleGroupsMenuCommand(UINT command);
 
     float user_scale() const { return user_scale_; }
     bool snap_enabled() const { return snap_enabled_; }
+    int snap_gap() const { return snap_gap_; }
+    void SetSnapGap(int gap);
 
 private:
     static LRESULT CALLBACK HostProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
+    static LRESULT CALLBACK SnapOverlayProc(HWND window, UINT message, WPARAM wparam,
+                                            LPARAM lparam);
     LRESULT HandleHost(UINT message, WPARAM wparam, LPARAM lparam);
 
     bool CreateHost();
@@ -61,7 +70,14 @@ private:
     void DeleteClosedGroup(size_t index);
     bool RecoverOrphanedTabs();
     GroupWindow* CreateGroup(GroupState state, bool activate = false);
+    AppState BuildState() const;
+    void ApplyState(AppState state, bool activate);
     void Shutdown();
+    void CreateSnapOverlay();
+    void DestroySnapOverlay();
+    void ShowSnapGuides(const std::vector<RECT>& guides);
+    void HideSnapGuides();
+    void PaintSnapOverlay(HDC dc) const;
 
     HINSTANCE instance_;
     HWND host_ = nullptr;
@@ -80,6 +96,9 @@ private:
     };
     std::vector<DragCard> drag_cards_;
     bool drag_cards_valid_ = false;
+    int snap_gap_ = 8;
+    HWND snap_overlay_ = nullptr;
+    std::vector<RECT> snap_guides_;
     Worker file_worker_;
     Worker icon_worker_;
 };

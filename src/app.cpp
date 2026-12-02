@@ -1,11 +1,15 @@
 #include "app.h"
 
+#include <commdlg.h>
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
+#include <string>
+#include <vector>
 
 #include "core/app_paths.h"
 #include "core/desktop.h"
+#include "core/log.h"
 #include "core/strings.h"
 #include "core/version.h"
 #include "ui/group_window.h"
@@ -29,6 +33,9 @@ constexpr UINT kTraySettings = 4;
 constexpr UINT kTrayDocumentation = 5;
 constexpr UINT kTrayAbout = 6;
 constexpr UINT kTrayCheckUpdates = 7;
+constexpr UINT kTrayDiagnostics = 8;
+constexpr UINT kRestoreBackupMessage = WM_APP + 6;
+constexpr UINT kRestoreLayoutMessage = WM_APP + 7;
 constexpr UINT kFontFirst = 100;
 // Keep the open/closed group ranges disjoint; 300/500 collided once 200
 // groups were open.
@@ -50,15 +57,48 @@ App::App(HINSTANCE instance) : instance_(instance) {}
 
 App::~App() {
     RemoveTray();
+    DestroySnapOverlay();
     for (std::unique_ptr<GroupWindow>& group : groups_) group->Destroy();
     groups_.clear();
     if (host_ && IsWindow(host_)) DestroyWindow(host_);
 }
 
 bool App::Init() {
+    LogLine(L"starting " + std::wstring(AppDisplayName()));
+    CleanupTempInstallers();
+
     AppState state = LoadState();
+    bool recovered_from_backup = false;
+    const std::wstring state_path = StateFilePath();
+    if (state.groups.empty() && state.closed_groups.empty() && !state_path.empty() &&
+        GetFileAttributesW(state_path.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        const AppState backup = LoadStateFromFile(StateBackupPath());
+        if (!backup.groups.empty() || !backup.closed_groups.empty()) {
+            const int answer = MessageBoxW(
+                nullptr,
+                L"Desktop Secretary could not read its saved layout.\n\n"
+                L"Restore the previous automatic backup? Choosing No starts with a fresh "
+                L"layout; the unreadable state file is left in place for diagnostics.",
+                L"Desktop Secretary", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON1);
+            if (answer == IDYES) {
+                state = backup;
+                recovered_from_backup = true;
+                LogLine(L"recovered state from automatic backup");
+            } else {
+                LogLine(L"state recovery declined; starting with empty layout");
+            }
+        } else {
+            MessageBoxW(nullptr,
+                        L"Desktop Secretary could not read its saved layout and no automatic "
+                        L"backup is available.\n\nStarting with a fresh layout. The previous "
+                        L"state file is left in place; use Diagnostics to inspect the log.",
+                        L"Desktop Secretary", MB_OK | MB_ICONWARNING);
+            LogLine(L"state unreadable; no backup available");
+        }
+    }
     user_scale_ = std::clamp(state.scale, 0.8f, 1.5f);
     snap_enabled_ = state.snap;
+    snap_gap_ = std::clamp(state.snap_gap, 0, 48);
     closed_groups_ = std::move(state.closed_groups);
     ignored_folders_ = std::move(state.ignored_folders);
 
@@ -101,7 +141,7 @@ bool App::Init() {
     const bool recovered = RecoverOrphanedTabs();
     if (groups_.empty() && closed_groups_.empty()) return false;
 
-    bool needs_save = created_default || recovered;
+    bool needs_save = created_default || recovered || recovered_from_backup;
     for (const std::unique_ptr<GroupWindow>& group : groups_) {
         if (group->needs_save()) needs_save = true;
     }
@@ -159,6 +199,9 @@ void App::AddTray() {
     tray_added_ = Shell_NotifyIconW(NIM_ADD, &tray_) != FALSE;
     if (tray_added_) {
         KillTimer(host_, kTrayRetryTimer);
+        NOTIFYICONDATAW version = tray_;
+        version.uVersion = NOTIFYICON_VERSION_4;
+        Shell_NotifyIconW(NIM_SETVERSION, &version);
     } else {
         SetTimer(host_, kTrayRetryTimer, kTrayRetryDelayMs, nullptr);
     }
@@ -194,6 +237,7 @@ void App::ShowTrayMenu() {
     AppendMenuW(menu, MF_STRING, kTrayDocumentation, L"Documentation");
     AppendMenuW(menu, MF_STRING, kTrayAbout, L"About Desktop Secretary");
     AppendMenuW(menu, MF_STRING, kTrayCheckUpdates, L"Check for updates...");
+    AppendMenuW(menu, MF_STRING, kTrayDiagnostics, L"Diagnostics...");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kTrayExit, L"Exit Desktop Secretary");
 
@@ -221,6 +265,8 @@ void App::ShowTrayMenu() {
         ShowAbout(host_);
     } else if (command == kTrayCheckUpdates) {
         CheckForUpdates(host_);
+    } else if (command == kTrayDiagnostics) {
+        ShowDiagnosticsMenu(host_);
     } else if (command == kTrayExit) {
         RequestQuit();
     }
@@ -447,14 +493,155 @@ void App::SetSnapEnabled(bool enabled) {
     Save();
 }
 
-POINT App::SnapGroupPosition(GroupWindow& moving, int left, int top) const {
+void App::SetSnapGap(int gap) {
+    const int clamped = std::clamp(gap, 0, 48);
+    if (clamped == snap_gap_) return;
+    snap_gap_ = clamped;
+    Save();
+}
+
+void App::ApplyState(AppState state, bool activate) {
+    for (std::unique_ptr<GroupWindow>& group : groups_) group->Destroy();
+    groups_.clear();
+
+    user_scale_ = std::clamp(state.scale, 0.8f, 1.5f);
+    snap_enabled_ = state.snap;
+    snap_gap_ = std::clamp(state.snap_gap, 0, 48);
+    closed_groups_ = std::move(state.closed_groups);
+    ignored_folders_ = std::move(state.ignored_folders);
+
+    bool first = true;
+    for (GroupState& group : state.groups) {
+        CreateGroup(std::move(group), activate && first);
+        first = false;
+    }
+    Save();
+}
+
+void App::SaveLayoutSnapshot() {
+    const std::wstring path = LayoutSnapshotPath();
+    if (path.empty() || !SaveStateToFile(path, BuildState())) {
+        MessageBoxW(host_, L"Could not save the layout snapshot.", L"Desktop Secretary",
+                    MB_OK | MB_ICONWARNING);
+        return;
+    }
+    LogLine(L"layout snapshot saved");
+    MessageBoxW(host_, L"Layout snapshot saved.", L"Desktop Secretary",
+                MB_OK | MB_ICONINFORMATION);
+}
+
+void App::RestoreLayoutSnapshot() {
+    const std::wstring path = LayoutSnapshotPath();
+    const AppState snapshot = LoadStateFromFile(path);
+    if (snapshot.groups.empty() && snapshot.closed_groups.empty()) {
+        MessageBoxW(host_, L"No layout snapshot is available.", L"Desktop Secretary",
+                    MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    if (MessageBoxW(host_, L"Restore the saved layout snapshot?",
+                    L"Desktop Secretary", MB_YESNO | MB_ICONQUESTION) != IDYES) {
+        return;
+    }
+    SaveStateToFile(path + L".before", BuildState());
+    ApplyState(snapshot, false);
+    LogLine(L"layout snapshot restored");
+}
+
+void App::RestoreStateBackup() {
+    const AppState backup = LoadStateFromFile(StateBackupPath());
+    if (backup.groups.empty() && backup.closed_groups.empty()) {
+        MessageBoxW(host_, L"No automatic state backup is available.", L"Desktop Secretary",
+                    MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    if (MessageBoxW(host_,
+                    L"Restore the automatic state backup? The current state will be replaced.",
+                    L"Desktop Secretary", MB_YESNO | MB_ICONWARNING) != IDYES) {
+        return;
+    }
+    SaveStateToFile(StateFilePath() + L".before-restore", BuildState());
+    ApplyState(backup, false);
+    LogLine(L"automatic state backup restored");
+}
+
+void App::ExportState() {
+    wchar_t path[MAX_PATH] = L"DesktopSecretary-state.ini";
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = host_;
+    dialog.lpstrFilter = L"Desktop Secretary state (*.ini)\0*.ini\0All files (*.*)\0*.*\0";
+    dialog.lpstrFile = path;
+    dialog.nMaxFile = MAX_PATH;
+    dialog.lpstrDefExt = L"ini";
+    dialog.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
+    if (!GetSaveFileNameW(&dialog)) return;
+    if (!SaveStateToFile(path, BuildState())) {
+        MessageBoxW(host_, L"Could not export the state file.", L"Desktop Secretary",
+                    MB_OK | MB_ICONWARNING);
+    } else {
+        LogLine(L"state exported");
+    }
+}
+
+void App::ShowDiagnosticsMenu(HWND owner) {
+    constexpr UINT kOpenLog = 1;
+    constexpr UINT kExport = 2;
+    constexpr UINT kRestoreBackup = 3;
+    constexpr UINT kSaveLayout = 4;
+    constexpr UINT kRestoreLayout = 5;
+    HMENU menu = CreatePopupMenu();
+    AppendMenuW(menu, MF_STRING, kOpenLog, L"Open log folder");
+    AppendMenuW(menu, MF_STRING, kExport, L"Export state...");
+    AppendMenuW(menu, MF_STRING, kRestoreBackup, L"Restore automatic backup...");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, kSaveLayout, L"Save layout snapshot");
+    AppendMenuW(menu, MF_STRING, kRestoreLayout, L"Restore layout snapshot...");
+
+    POINT point{};
+    GetCursorPos(&point);
+    SetForegroundWindow(owner);
+    const UINT command =
+        TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0, owner,
+                       nullptr);
+    DestroyMenu(menu);
+    switch (command) {
+    case kOpenLog:
+        OpenLogFolder(owner);
+        break;
+    case kExport:
+        ExportState();
+        break;
+    case kRestoreBackup:
+        PostMessageW(host_, kRestoreBackupMessage, 0, 0);
+        break;
+    case kSaveLayout:
+        SaveLayoutSnapshot();
+        break;
+    case kRestoreLayout:
+        PostMessageW(host_, kRestoreLayoutMessage, 0, 0);
+        break;
+    default:
+        break;
+    }
+}
+
+POINT App::SnapGroupPosition(GroupWindow& moving, int left, int top) {
     POINT result{left, top};
-    if (!snap_enabled_ || !moving.hwnd()) return result;
+    if (!snap_enabled_ || !moving.hwnd()) {
+        HideSnapGuides();
+        return result;
+    }
 
     RECT window{};
-    if (!GetWindowRect(moving.hwnd(), &window)) return result;
+    if (!GetWindowRect(moving.hwnd(), &window)) {
+        HideSnapGuides();
+        return result;
+    }
     const RECT card = moving.CardRect();
-    if (card.right <= card.left || card.bottom <= card.top) return result;
+    if (card.right <= card.left || card.bottom <= card.top) {
+        HideSnapGuides();
+        return result;
+    }
 
     const int shadow = card.left - window.left;
     const int card_width = card.right - card.left;
@@ -462,6 +649,7 @@ POINT App::SnapGroupPosition(GroupWindow& moving, int left, int top) const {
     const int card_left = left + shadow;
     const int card_top = top + shadow;
     const int threshold = std::max(1, (shadow * 12 + 14) / 28);
+    const int gap = std::max(0, snap_gap_);
 
     const RECT proposed{left, top, left + (window.right - window.left),
                         top + (window.bottom - window.top)};
@@ -474,39 +662,47 @@ POINT App::SnapGroupPosition(GroupWindow& moving, int left, int top) const {
     int best_y = threshold + 1;
     int snapped_left = card_left;
     int snapped_top = card_top;
+    int guide_x = card_left;
+    int guide_y = card_top;
+    bool have_x = false;
+    bool have_y = false;
     const auto abs_value = [](int value) { return value < 0 ? -value : value; };
-    const auto consider_x = [&](int candidate) {
+    const auto consider_x = [&](int candidate, int guide) {
         const int delta = candidate - card_left;
         if (abs_value(delta) <= threshold && abs_value(delta) < abs_value(best_x)) {
             best_x = delta;
             snapped_left = candidate;
+            guide_x = guide;
+            have_x = true;
         }
     };
-    const auto consider_y = [&](int candidate) {
+    const auto consider_y = [&](int candidate, int guide) {
         const int delta = candidate - card_top;
         if (abs_value(delta) <= threshold && abs_value(delta) < abs_value(best_y)) {
             best_y = delta;
             snapped_top = candidate;
+            guide_y = guide;
+            have_y = true;
         }
     };
 
     if (have_work) {
-        consider_x(monitor.rcWork.left);
-        consider_x(monitor.rcWork.right - card_width);
-        consider_y(monitor.rcWork.top);
-        consider_y(monitor.rcWork.bottom - card_height);
+        consider_x(monitor.rcWork.left + gap, monitor.rcWork.left);
+        consider_x(monitor.rcWork.right - card_width - gap, monitor.rcWork.right);
+        consider_y(monitor.rcWork.top + gap, monitor.rcWork.top);
+        consider_y(monitor.rcWork.bottom - card_height - gap, monitor.rcWork.bottom);
     }
 
     const auto consider_other = [&](const RECT& other) {
         if (other.right <= other.left || other.bottom <= other.top) return;
-        consider_x(other.left);
-        consider_x(other.right - card_width);
-        consider_x(other.right);
-        consider_x(other.left - card_width);
-        consider_y(other.top);
-        consider_y(other.bottom - card_height);
-        consider_y(other.bottom);
-        consider_y(other.top - card_height);
+        consider_x(other.left, other.left);
+        consider_x(other.right - card_width, other.right);
+        consider_x(other.left - card_width - gap, other.left - gap);
+        consider_x(other.right + gap, other.right + gap);
+        consider_y(other.top, other.top);
+        consider_y(other.bottom - card_height, other.bottom);
+        consider_y(other.top - card_height - gap, other.top - gap);
+        consider_y(other.bottom + gap, other.bottom + gap);
     };
 
     if (drag_cards_valid_) {
@@ -524,11 +720,124 @@ POINT App::SnapGroupPosition(GroupWindow& moving, int left, int top) const {
         }
     }
 
-    if (best_x <= threshold) result.x = snapped_left - shadow;
-    if (best_y <= threshold) result.y = snapped_top - shadow;
+    if (have_x) result.x = snapped_left - shadow;
+    if (have_y) result.y = snapped_top - shadow;
+
+    std::vector<RECT> guides;
+    if (have_work) {
+        if (have_x) {
+            guides.push_back(RECT{guide_x, monitor.rcWork.top, guide_x + 1,
+                                  monitor.rcWork.bottom});
+        }
+        if (have_y) {
+            guides.push_back(RECT{monitor.rcWork.left, guide_y, monitor.rcWork.right,
+                                  guide_y + 1});
+        }
+    }
+    if (guides.empty()) {
+        HideSnapGuides();
+    } else {
+        ShowSnapGuides(guides);
+    }
     return result;
 }
 
+void App::CreateSnapOverlay() {
+    if (snap_overlay_) return;
+    static ATOM atom = 0;
+    if (atom == 0) {
+        WNDCLASSEXW window_class{};
+        window_class.cbSize = sizeof(window_class);
+        window_class.lpfnWndProc = SnapOverlayProc;
+        window_class.hInstance = instance_;
+        window_class.lpszClassName = L"DesktopSecretarySnapOverlay";
+        window_class.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        atom = RegisterClassExW(&window_class);
+        if (atom == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return;
+    }
+
+    const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    const int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    snap_overlay_ = CreateWindowExW(
+        WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE |
+            WS_EX_TOPMOST,
+        L"DesktopSecretarySnapOverlay", L"", WS_POPUP, vx, vy, vw, vh, nullptr, nullptr,
+        instance_, this);
+    if (!snap_overlay_) return;
+    SetLayeredWindowAttributes(snap_overlay_, RGB(0, 0, 0), 0, LWA_COLORKEY);
+}
+
+void App::DestroySnapOverlay() {
+    if (snap_overlay_ && IsWindow(snap_overlay_)) DestroyWindow(snap_overlay_);
+    snap_overlay_ = nullptr;
+    snap_guides_.clear();
+}
+
+void App::ShowSnapGuides(const std::vector<RECT>& guides) {
+    if (guides.empty()) {
+        HideSnapGuides();
+        return;
+    }
+    CreateSnapOverlay();
+    if (!snap_overlay_) return;
+    snap_guides_ = guides;
+    const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    const int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    SetWindowPos(snap_overlay_, HWND_TOPMOST, vx, vy, vw, vh,
+                 SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    InvalidateRect(snap_overlay_, nullptr, FALSE);
+    UpdateWindow(snap_overlay_);
+}
+
+void App::HideSnapGuides() {
+    snap_guides_.clear();
+    if (snap_overlay_ && IsWindow(snap_overlay_)) ShowWindow(snap_overlay_, SW_HIDE);
+}
+
+void App::PaintSnapOverlay(HDC dc) const {
+    RECT client{};
+    GetClientRect(snap_overlay_, &client);
+    HBRUSH background = CreateSolidBrush(RGB(0, 0, 0));
+    FillRect(dc, &client, background);
+    DeleteObject(background);
+
+    HPEN pen = CreatePen(PS_SOLID, 2, RGB(92, 178, 255));
+    HGDIOBJ old_pen = SelectObject(dc, pen);
+    const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    for (const RECT& guide : snap_guides_) {
+        MoveToEx(dc, guide.left - vx, guide.top - vy, nullptr);
+        LineTo(dc, guide.right - vx, guide.bottom - vy);
+    }
+    SelectObject(dc, old_pen);
+    DeleteObject(pen);
+}
+
+LRESULT CALLBACK App::SnapOverlayProc(HWND window, UINT message, WPARAM wparam,
+                                      LPARAM lparam) {
+    App* self = reinterpret_cast<App*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (message == WM_NCCREATE) {
+        const auto create = reinterpret_cast<CREATESTRUCTW*>(lparam);
+        self = static_cast<App*>(create->lpCreateParams);
+        SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    }
+    if (self) {
+        if (message == WM_NCHITTEST) return HTTRANSPARENT;
+        if (message == WM_ERASEBKGND) return 1;
+        if (message == WM_PAINT) {
+            PAINTSTRUCT paint{};
+            HDC dc = BeginPaint(window, &paint);
+            self->PaintSnapOverlay(dc);
+            EndPaint(window, &paint);
+            return 0;
+        }
+    }
+    return DefWindowProcW(window, message, wparam, lparam);
+}
 
 void App::ShowSettings(HWND owner) {
     HWND target = owner;
@@ -588,11 +897,11 @@ void App::CheckForUpdates(HWND owner) {
     ::CheckForUpdates(owner);
 }
 
-void App::Save() {
-    if (host_) KillTimer(host_, kSaveTimer);
+AppState App::BuildState() const {
     AppState state;
     state.scale = user_scale_;
     state.snap = snap_enabled_;
+    state.snap_gap = snap_gap_;
     state.closed_groups.reserve(closed_groups_.size());
     state.closed_groups = closed_groups_;
     state.ignored_folders.reserve(ignored_folders_.size());
@@ -604,7 +913,14 @@ void App::Save() {
         group->Capture(captured);
         state.groups.push_back(std::move(captured));
     }
+    return state;
+}
+
+void App::Save() {
+    if (host_) KillTimer(host_, kSaveTimer);
+    const AppState state = BuildState();
     if (!SaveState(state)) {
+        LogLine(L"state save failed");
         if (!save_failure_reported_ && host_ && !stopping_) {
             MessageBoxW(host_,
                         L"Desktop Secretary could not save its state. Recent group or tab "
@@ -675,6 +991,7 @@ void App::BeginGroupDrag(GroupWindow&) {
 void App::EndGroupDrag() {
     drag_cards_valid_ = false;
     drag_cards_.clear();
+    HideSnapGuides();
 }
 
 void App::NotifyGroupClosed(GroupWindow* group) {
@@ -710,19 +1027,22 @@ LRESULT App::HandleHost(UINT message, WPARAM wparam, LPARAM lparam) {
         }
         return 0;
 
-    case kTrayRetryTimer:
-        if (!stopping_) AddTray();
-        return 0;
-
-    case kSaveTimer:
-        if (host_) KillTimer(host_, kSaveTimer);
-        if (!stopping_) {
-            for (std::unique_ptr<GroupWindow>& group : groups_) {
-                group->PruneMissingItems();
-            }
-            Save();
+    case WM_TIMER:
+        if (wparam == kTrayRetryTimer) {
+            if (!stopping_) AddTray();
+            return 0;
         }
-        return 0;
+        if (wparam == kSaveTimer) {
+            if (host_) KillTimer(host_, kSaveTimer);
+            if (!stopping_) {
+                for (std::unique_ptr<GroupWindow>& group : groups_) {
+                    group->PruneMissingItems();
+                }
+                Save();
+            }
+            return 0;
+        }
+        break;
 
     case kGroupClosedMessage: {
         const HWND closed = reinterpret_cast<HWND>(wparam);
@@ -741,6 +1061,14 @@ LRESULT App::HandleHost(UINT message, WPARAM wparam, LPARAM lparam) {
         } else {
             ShowAll();
         }
+        return 0;
+
+    case kRestoreBackupMessage:
+        RestoreStateBackup();
+        return 0;
+
+    case kRestoreLayoutMessage:
+        RestoreLayoutSnapshot();
         return 0;
 
     case WM_CLOSE:
@@ -786,6 +1114,7 @@ LRESULT App::HandleHost(UINT message, WPARAM wparam, LPARAM lparam) {
         return 0;
 
     default:
-        return DefWindowProcW(host_, message, wparam, lparam);
+        break;
     }
+    return DefWindowProcW(host_, message, wparam, lparam);
 }

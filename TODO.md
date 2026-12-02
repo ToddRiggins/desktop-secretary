@@ -64,12 +64,12 @@ Status key: `[ ]` open, `[x]` done, `[~]` in progress.
 - [x] Permanently delete hidden groups.
 - [x] Recovery scan for orphaned `Groups\<guid>` folders.
 - [x] Search/filter, sort, and multi-select within tabs.
-- [ ] File-system watcher per tab folder for external changes.
+- [x] File-system watcher per tab folder for external changes.
 - [ ] Keyboard navigation and accessibility/UI Automation support.
-- [ ] Tab overflow chevrons, drag-to-reorder, middle-click close.
-- [ ] Group locking, roll-up, snap gap/guides, and layout snapshots/backups.
-- [ ] Tray resilience: `TaskbarCreated`, `NIM_SETVERSION`, activation on second launch.
-- [ ] Updater hardening: digest/signature verification, last-check caching, skip-version, background manual check, temp-installer cleanup.
-- [ ] Diagnostics: logging, state backup/export, recovery dialog.
-- [ ] Tests: state round-trip, closed-group lifecycle, move collision/failure, resize geometry, updater decisions.
-- [ ] Show/reveal tab folder and import existing folders.
+- [x] Tab overflow chevrons, drag-to-reorder, middle-click close.
+- [x] Group locking, roll-up, snap gap/guides, and layout snapshots/backups.
+- [x] Tray resilience: `TaskbarCreated`, `NIM_SETVERSION`, activation on second launch.
+- [x] Updater hardening: digest/signature verification, last-check caching, skip-version, background manual check, temp-installer cleanup.
+- [x] Diagnostics: logging, state backup/export, recovery dialog.
+- [x] Tests: state round-trip, closed-group lifecycle, move collision/failure, resize geometry, updater decisions.
+- [x] Show/reveal tab folder and import existing folders.

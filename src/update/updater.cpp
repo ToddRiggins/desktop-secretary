@@ -15,9 +15,13 @@
 
 #include "app.h"
 #include "core/app_paths.h"
+#include "core/digest.h"
 #include "core/version.h"
+#include "update/update_logic.h"
 
 namespace {
+
+std::wstring Utf8ToWide(const std::string& text);
 
 constexpr wchar_t kUpdateTitle[] = L"Desktop Secretary update";
 constexpr wchar_t kReleasePage[] =
@@ -28,9 +32,75 @@ constexpr wchar_t kCheckClass[] = L"DesktopSecretaryUpdateCheck";
 struct UpdateCheck {
     bool success = false;
     bool available = false;
+    bool rejected_for_digest = false;
     std::wstring version;
     std::wstring url;
+    std::wstring digest;
 };
+
+struct UpdatePreferences {
+    long long last_check = 0;
+    std::wstring skipped_version;
+};
+
+std::wstring UpdatePreferencesPath() {
+    const std::wstring folder = AppDataFolder();
+    return folder.empty() ? std::wstring() : folder + L"\\updates.ini";
+}
+
+long long UnixNow() {
+    return static_cast<long long>(std::chrono::duration_cast<std::chrono::seconds>(
+                                      std::chrono::system_clock::now().time_since_epoch())
+                                      .count());
+}
+
+UpdatePreferences LoadUpdatePreferences() {
+    UpdatePreferences prefs;
+    const std::wstring path = UpdatePreferencesPath();
+    if (path.empty()) return prefs;
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return prefs;
+    char bytes[2048] = {};
+    DWORD read = 0;
+    ReadFile(file, bytes, sizeof(bytes) - 1, &read, nullptr);
+    CloseHandle(file);
+    const std::wstring text = Utf8ToWide(std::string(bytes, read));
+    size_t start = 0;
+    while (start <= text.size()) {
+        size_t end = text.find(L'\n', start);
+        if (end == std::wstring::npos) end = text.size();
+        std::wstring line = text.substr(start, end - start);
+        start = end + 1;
+        if (!line.empty() && line.back() == L'\r') line.pop_back();
+        if (line.rfind(L"last_check=", 0) == 0) {
+            prefs.last_check = _wtoi64(line.c_str() + 11);
+        } else if (line.rfind(L"skipped_version=", 0) == 0) {
+            prefs.skipped_version = line.substr(16);
+        }
+    }
+    return prefs;
+}
+
+void SaveUpdatePreferences(const UpdatePreferences& prefs) {
+    const std::wstring path = UpdatePreferencesPath();
+    if (path.empty()) return;
+    std::string text = "last_check=" + std::to_string(prefs.last_check) + "\r\n";
+    const int length = WideCharToMultiByte(CP_UTF8, 0, prefs.skipped_version.c_str(), -1,
+                                           nullptr, 0, nullptr, nullptr);
+    if (length > 1) {
+        std::string skipped(static_cast<size_t>(length - 1), '\0');
+        WideCharToMultiByte(CP_UTF8, 0, prefs.skipped_version.c_str(), -1, skipped.data(),
+                            length, nullptr, nullptr);
+        text += "skipped_version=" + skipped + "\r\n";
+    }
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return;
+    DWORD written = 0;
+    WriteFile(file, text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
+    CloseHandle(file);
+}
 
 std::wstring Utf8ToWide(const std::string& text) {
     if (text.empty()) return {};
@@ -144,6 +214,38 @@ std::wstring JsonString(const std::wstring& json, size_t start, const wchar_t* k
     return value;
 }
 
+std::wstring JsonStringRange(const std::wstring& json, size_t start, size_t end,
+                             const wchar_t* key) {
+    const std::wstring needle = L"\"" + std::wstring(key) + L"\"";
+    size_t pos = json.find(needle, start);
+    if (pos == std::wstring::npos || pos >= end) return {};
+    pos = json.find(L':', pos + needle.size());
+    if (pos == std::wstring::npos || pos >= end) return {};
+    pos = json.find(L'"', pos + 1);
+    if (pos == std::wstring::npos || pos >= end) return {};
+
+    std::wstring value;
+    for (size_t i = pos + 1; i < end; ++i) {
+        const wchar_t c = json[i];
+        if (c == L'\\' && i + 1 < end) {
+            const wchar_t escape = json[++i];
+            if (escape == L'"' || escape == L'\\' || escape == L'/') {
+                value += escape;
+            } else if (escape == L'n') {
+                value += L'\n';
+            } else if (escape == L't') {
+                value += L'\t';
+            } else {
+                value += escape;
+            }
+            continue;
+        }
+        if (c == L'"') break;
+        value += c;
+    }
+    return value;
+}
+
 bool JsonBool(const std::wstring& json, size_t start, size_t end, const wchar_t* key,
               bool& value) {
     const std::wstring needle = L"\"" + std::wstring(key) + L"\"";
@@ -167,45 +269,6 @@ bool JsonBool(const std::wstring& json, size_t start, size_t end, const wchar_t*
     return false;
 }
 
-std::vector<int> VersionParts(std::wstring text) {
-    std::vector<int> parts;
-    const size_t first_digit = text.find_first_of(L"0123456789");
-    if (first_digit == std::wstring::npos) return {0, 0, 0};
-
-    int value = 0;
-    bool in_number = false;
-    for (size_t i = first_digit; i < text.size(); ++i) {
-        const wchar_t c = text[i];
-        if (c >= L'0' && c <= L'9') {
-            value = value * 10 + (c - L'0');
-            in_number = true;
-        } else if (c == L'.') {
-            if (in_number) {
-                parts.push_back(value);
-                value = 0;
-                in_number = false;
-            }
-        } else {
-            break;
-        }
-    }
-    if (in_number) parts.push_back(value);
-    while (parts.size() < 3) parts.push_back(0);
-    return parts;
-}
-
-bool NewerVersion(const std::wstring& candidate, const std::wstring& current) {
-    const std::vector<int> a = VersionParts(candidate);
-    const std::vector<int> b = VersionParts(current);
-    const size_t count = std::max(a.size(), b.size());
-    for (size_t i = 0; i < count; ++i) {
-        const int left = i < a.size() ? a[i] : 0;
-        const int right = i < b.size() ? b[i] : 0;
-        if (left != right) return left > right;
-    }
-    return false;
-}
-
 UpdateCheck QueryLatestRelease(const std::atomic<bool>* cancel = nullptr) {
     UpdateCheck check;
     const std::wstring path = L"/repos/" + std::wstring(kUpdateRepoOwner) + L"/" +
@@ -218,22 +281,20 @@ UpdateCheck QueryLatestRelease(const std::atomic<bool>* cancel = nullptr) {
     if (json.empty()) return check;
     check.success = true;
 
+    std::vector<ReleaseCandidate> releases;
     size_t pos = 0;
     while ((pos = json.find(L"\"tag_name\"", pos)) != std::wstring::npos) {
         if (cancel && cancel->load()) return check;
-        const std::wstring tag = JsonString(json, pos, L"tag_name");
+        ReleaseCandidate release;
+        release.version = JsonString(json, pos, L"tag_name");
         size_t next = json.find(L"\"tag_name\"", pos + 10);
         if (next == std::wstring::npos) next = json.size();
 
         bool draft = false;
         bool prerelease = false;
-        if (JsonBool(json, pos, next, L"draft", draft) && draft) {
-            pos = next;
-            continue;
-        }
-        if (JsonBool(json, pos, next, L"prerelease", prerelease) && prerelease) {
-            pos = next;
-            continue;
+        if (JsonBool(json, pos, next, L"draft", draft)) release.draft = draft;
+        if (JsonBool(json, pos, next, L"prerelease", prerelease)) {
+            release.prerelease = prerelease;
         }
 
         const size_t assets = json.find(L"\"assets\"", pos);
@@ -241,26 +302,37 @@ UpdateCheck QueryLatestRelease(const std::atomic<bool>* cancel = nullptr) {
             size_t name_pos = assets;
             while ((name_pos = json.find(L"\"name\"", name_pos)) != std::wstring::npos &&
                    name_pos < next) {
-                const std::wstring name = JsonString(json, name_pos, L"name");
-                if (name.rfind(L"DesktopSecretary-Setup-", 0) == 0 &&
-                    name.size() > 4 && name.substr(name.size() - 4) == L".exe") {
-                    const std::wstring url =
-                        JsonString(json, name_pos, L"browser_download_url");
-                    if (!url.empty() && NewerVersion(tag, kAppVersion)) {
-                        check.available = true;
-                        check.version = tag;
-                        check.url = url;
-                        return check;
-                    }
-                }
-                name_pos += 6;
+                size_t asset_end = json.find(L"\"name\"", name_pos + 6);
+                if (asset_end == std::wstring::npos || asset_end > next) asset_end = next;
+                ReleaseAsset asset;
+                asset.name = JsonStringRange(json, name_pos, asset_end, L"name");
+                asset.url = JsonStringRange(json, name_pos, asset_end, L"browser_download_url");
+                asset.digest = JsonStringRange(json, name_pos, asset_end, L"digest");
+                if (!asset.name.empty()) release.assets.push_back(std::move(asset));
+                name_pos = asset_end;
             }
         }
+        releases.push_back(std::move(release));
         pos = next;
+    }
+
+    const UpdateSelection selected = SelectUpdate(releases, kAppVersion, L"");
+    if (selected.available) {
+        check.available = true;
+        check.version = selected.version;
+        check.url = selected.url;
+        check.digest = selected.digest;
+    } else {
+        for (const ReleaseCandidate& release : releases) {
+            if (!release.draft && !release.prerelease &&
+                IsNewerVersion(release.version, kAppVersion)) {
+                check.rejected_for_digest = true;
+                break;
+            }
+        }
     }
     return check;
 }
-
 int AskDialog(HWND owner, const wchar_t* instruction, const wchar_t* content,
               const wchar_t* accept_label, const wchar_t* cancel_label) {
     TASKDIALOG_BUTTON buttons[] = {{IDYES, accept_label}, {IDCANCEL, cancel_label}};
@@ -285,14 +357,45 @@ int AskDialog(HWND owner, const wchar_t* instruction, const wchar_t* content,
     return fallback == IDYES ? IDYES : IDCANCEL;
 }
 
+int AskUpdateDialog(HWND owner, const wchar_t* instruction, const wchar_t* content) {
+    TASKDIALOG_BUTTON buttons[] = {
+        {IDYES, L"Download now"},
+        {IDNO, L"Skip this version"},
+        {IDCANCEL, L"Later"},
+    };
+    TASKDIALOGCONFIG config{};
+    config.cbSize = sizeof(config);
+    config.hwndParent = owner;
+    config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
+    config.pszWindowTitle = kUpdateTitle;
+    config.pszMainIcon = TD_INFORMATION_ICON;
+    config.pszMainInstruction = instruction;
+    config.pszContent = content;
+    config.cButtons = 3;
+    config.pButtons = buttons;
+    config.nDefaultButton = IDYES;
+
+    int button = IDCANCEL;
+    if (SUCCEEDED(TaskDialogIndirect(&config, &button, nullptr, nullptr))) {
+        return button;
+    }
+    const int fallback = MessageBoxW(owner, content, kUpdateTitle,
+                                     MB_YESNOCANCEL | MB_ICONINFORMATION);
+    if (fallback == IDYES) return IDYES;
+    if (fallback == IDNO) return IDNO;
+    return IDCANCEL;
+}
+
 struct DownloadJob {
     std::wstring url;
     std::wstring destination;
+    std::wstring expected_digest;
     std::atomic<long long> downloaded{0};
     std::atomic<long long> total{0};
     std::atomic<bool> done{false};
     std::atomic<bool> ok{false};
     std::atomic<bool> cancel{false};
+    std::atomic<bool> digest_mismatch{false};
 };
 
 void DownloadWorker(DownloadJob* job) {
@@ -406,7 +509,16 @@ void DownloadWorker(DownloadJob* job) {
         DeleteFileW(job->destination.c_str());
         job->ok = false;
     } else {
-        job->ok = true;
+        std::wstring expected;
+        std::wstring actual;
+        if (!ParseSha256Digest(job->expected_digest, expected) ||
+            !FileSha256(job->destination, actual) || expected != actual) {
+            job->digest_mismatch = true;
+            DeleteFileW(job->destination.c_str());
+            job->ok = false;
+        } else {
+            job->ok = true;
+        }
     }
     job->done = true;
 }
@@ -482,7 +594,8 @@ LRESULT CALLBACK ProgressProc(HWND window, UINT message, WPARAM wparam, LPARAM l
 
 void CenterOnOwnerOrWorkArea(HWND owner, int width, int height, int& x, int& y);
 
-bool DownloadWithProgress(HWND owner, const std::wstring& url, const std::wstring& destination) {
+bool DownloadWithProgress(HWND owner, const std::wstring& url, const std::wstring& destination,
+                          const std::wstring& expected_digest) {
     static ATOM atom = 0;
     if (atom == 0) {
         WNDCLASSEXW window_class{};
@@ -499,6 +612,7 @@ bool DownloadWithProgress(HWND owner, const std::wstring& url, const std::wstrin
     DownloadJob job;
     job.url = url;
     job.destination = destination;
+    job.expected_digest = expected_digest;
     ProgressState state;
     state.job = &job;
 
@@ -832,7 +946,19 @@ void CheckForUpdates(HWND owner) {
         return;
     }
 
+    UpdatePreferences prefs = LoadUpdatePreferences();
+    prefs.last_check = UnixNow();
+    SaveUpdatePreferences(prefs);
+
     if (!check.available) {
+        if (check.rejected_for_digest) {
+            MessageBoxW(owner,
+                        L"A newer release is available, but it has no SHA-256 digest to "
+                        L"verify. Desktop Secretary will not download an unverified "
+                        L"installer. Open the release page manually if you accept that risk.",
+                        kUpdateTitle, MB_OK | MB_ICONWARNING);
+            return;
+        }
         std::wstring message = L"Desktop Secretary is up to date (";
         message += kAppVersion;
         message += L").";
@@ -840,7 +966,7 @@ void CheckForUpdates(HWND owner) {
         return;
     }
 
-    ShowUpdatePrompt(owner, UpdateInfo{check.version, check.url});
+    ShowUpdatePrompt(owner, UpdateInfo{check.version, check.url, check.digest});
 }
 
 void ShowUpdatePrompt(HWND owner, const UpdateInfo& update) {
@@ -850,10 +976,14 @@ void ShowUpdatePrompt(HWND owner, const UpdateInfo& update) {
     content += kAppVersion;
     content += L".\n\nDownload and install it now?";
 
-    if (AskDialog(owner, L"A new version is available.", content.c_str(), L"Download now",
-                  L"Cancel") != IDYES) {
+    const int choice = AskUpdateDialog(owner, L"A new version is available.", content.c_str());
+    if (choice == IDNO) {
+        UpdatePreferences prefs = LoadUpdatePreferences();
+        prefs.skipped_version = update.version;
+        SaveUpdatePreferences(prefs);
         return;
     }
+    if (choice != IDYES) return;
 
     const std::wstring destination = TempInstallerPath(update.version);
     if (destination.empty()) {
@@ -862,13 +992,15 @@ void ShowUpdatePrompt(HWND owner, const UpdateInfo& update) {
         return;
     }
 
-    if (!DownloadWithProgress(owner, update.url, destination)) {
-        ShowUpdateFallback(owner, L"The update could not be downloaded.",
-                           L"Open the release page and download the installer manually.");
+    if (!DownloadWithProgress(owner, update.url, destination, update.digest)) {
+        ShowUpdateFallback(owner, L"The update could not be downloaded or verified.",
+                           L"The download failed its SHA-256 integrity check, or was "
+                           L"interrupted. Open the release page and download the installer "
+                           L"manually.");
         return;
     }
 
-    const int install = AskDialog(owner, L"Update downloaded.",
+    const int install = AskDialog(owner, L"Update downloaded and verified.",
                                   L"Run the installer now? Desktop Secretary will close.",
                                   L"Install now", L"Later");
     if (install == IDYES) {
@@ -888,18 +1020,54 @@ void ShowUpdatePrompt(HWND owner, const UpdateInfo& update) {
         }
     }
 }
-
 void StartAutomaticUpdateCheck(HWND notify_window) {
     if (IsDevelopmentBuild()) return;
+    const UpdatePreferences cached = LoadUpdatePreferences();
+    if (cached.last_check > 0 && UnixNow() - cached.last_check < 24 * 60 * 60) return;
+
     std::thread([notify_window]() {
         std::this_thread::sleep_for(std::chrono::seconds(2));
         const UpdateCheck check = QueryLatestRelease();
-        if (!check.success || !check.available) return;
+        if (!check.success) return;
 
-        auto* info = new UpdateInfo{check.version, check.url};
+        UpdatePreferences prefs = LoadUpdatePreferences();
+        prefs.last_check = UnixNow();
+        SaveUpdatePreferences(prefs);
+        if (!check.available) return;
+        if (!prefs.skipped_version.empty() &&
+            CompareVersions(check.version, prefs.skipped_version) == 0) {
+            return;
+        }
+
+        auto* info = new UpdateInfo{check.version, check.url, check.digest};
         if (!PostMessageW(notify_window, kUpdateAvailableMessage, 0,
                           reinterpret_cast<LPARAM>(info))) {
             delete info;
         }
     }).detach();
+}
+
+void CleanupTempInstallers() {
+    wchar_t temp[MAX_PATH] = {};
+    if (GetTempPathW(MAX_PATH, temp) == 0) return;
+    const std::wstring pattern = std::wstring(temp) + L"DesktopSecretary-Setup-*.exe";
+    WIN32_FIND_DATAW data{};
+    HANDLE find = FindFirstFileW(pattern.c_str(), &data);
+    if (find == INVALID_HANDLE_VALUE) return;
+
+    FILETIME now{};
+    GetSystemTimeAsFileTime(&now);
+    ULARGE_INTEGER now_value{now.dwLowDateTime, now.dwHighDateTime};
+    constexpr unsigned long long kDay = 24ULL * 60 * 60 * 10000000ULL;
+    do {
+        if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) continue;
+        ULARGE_INTEGER modified{data.ftLastWriteTime.dwLowDateTime,
+                                data.ftLastWriteTime.dwHighDateTime};
+        if (now_value.QuadPart > modified.QuadPart &&
+            now_value.QuadPart - modified.QuadPart > kDay) {
+            const std::wstring path = std::wstring(temp) + data.cFileName;
+            DeleteFileW(path.c_str());
+        }
+    } while (FindNextFileW(find, &data));
+    FindClose(find);
 }

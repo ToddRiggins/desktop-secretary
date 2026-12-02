@@ -7,22 +7,27 @@
 #include <objbase.h>
 #include <objidl.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <windowsx.h>
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
 #include "app.h"
 #include "core/app_paths.h"
 #include "core/desktop.h"
+#include "core/file_ops.h"
+#include "core/layout_math.h"
 #include "core/strings.h"
 #include "ui/drag_source.h"
 
@@ -39,6 +44,8 @@ constexpr int kMaxCardH = 1000;
 constexpr int kShadow = 28;
 constexpr int kRadius = 24;
 constexpr int kHeaderH = 42;
+constexpr int kRolledCardH = kHeaderH + 4;
+constexpr int kTabDragThreshold = 5;
 constexpr int kTabHeight = 30;
 constexpr int kTabGap = 4;
 constexpr int kPlusSize = 26;
@@ -71,16 +78,24 @@ constexpr UINT kMenuSortType = 19;
 constexpr UINT kMenuSortSize = 20;
 constexpr UINT kMenuFilter = 21;
 constexpr UINT kMenuClearFilter = 22;
+constexpr UINT kMenuLockGroup = 23;
+constexpr UINT kMenuRollUp = 24;
+constexpr UINT kMenuShowTabFolder = 25;
+constexpr UINT kMenuImportFolder = 26;
+constexpr UINT kMenuDiagnostics = 27;
 constexpr UINT kHiddenTabFirst = 5000;
 constexpr UINT kTabRename = 200;
 constexpr UINT kTabNew = 201;
 constexpr UINT kTabClose = 202;
+constexpr UINT kTabShowFolder = 203;
+constexpr UINT kTabImportFolder = 204;
 constexpr UINT kMenuFontFirst = 100;
 
 constexpr UINT kIconReadyMessage = WM_APP + 20;
 constexpr UINT kDropCompleteMessage = WM_APP + 21;
 constexpr UINT kMoveItemCompleteMessage = WM_APP + 22;
 constexpr UINT kUndoCompleteMessage = WM_APP + 23;
+constexpr UINT kFilesChangedMessage = WM_APP + 24;
 
 constexpr float kFontScales[] = {0.9f, 1.0f, 1.15f, 1.3f};
 constexpr const wchar_t* kFontLabels[] = {L"Small", L"Normal", L"Large", L"Extra large"};
@@ -339,38 +354,93 @@ IconBitmap LoadIconForPath(const std::wstring& path) {
     return bitmap;
 }
 
-std::wstring UniqueDestination(const std::wstring& folder, const std::wstring& source) {
-    const std::wstring name = FileNameOf(source);
-    std::wstring destination = folder + L"\\" + name;
-    if (SamePath(source, destination) ||
-        GetFileAttributesW(destination.c_str()) == INVALID_FILE_ATTRIBUTES) {
-        return destination;
-    }
-
-    std::wstring base = name;
-    std::wstring extension;
-    if (!IsDirectory(source)) {
-        const size_t dot = name.find_last_of(L'.');
-        if (dot != std::wstring::npos && dot > 0) {
-            base = name.substr(0, dot);
-            extension = name.substr(dot);
-        }
-    }
-    for (int i = 2; i < 1000; ++i) {
-        destination = folder + L"\\" + base + L" (" + std::to_wstring(i) + L")" +
-                      extension;
-        if (GetFileAttributesW(destination.c_str()) == INVALID_FILE_ATTRIBUTES) {
-            return destination;
-        }
-    }
-    return {};
-}
-
 bool Contains(const RECT& rect, int x, int y) {
     return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
 }
 
 }  // namespace
+
+class TabWatcher {
+public:
+    TabWatcher(HWND target, std::wstring folder) : target_(target), folder_(std::move(folder)) {
+        directory_ = CreateFileW(folder_.c_str(), FILE_LIST_DIRECTORY,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                 nullptr, OPEN_EXISTING,
+                                 FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr);
+        if (directory_ == INVALID_HANDLE_VALUE) return;
+        stop_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (!stop_event_) {
+            CloseHandle(directory_);
+            directory_ = INVALID_HANDLE_VALUE;
+            return;
+        }
+        overlapped_.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (!overlapped_.hEvent) {
+            CloseHandle(stop_event_);
+            stop_event_ = nullptr;
+            CloseHandle(directory_);
+            directory_ = INVALID_HANDLE_VALUE;
+            return;
+        }
+        thread_ = std::thread([this] { Run(); });
+    }
+
+    ~TabWatcher() {
+        if (thread_.joinable()) {
+            stopping_ = true;
+            if (stop_event_) SetEvent(stop_event_);
+            if (directory_ != INVALID_HANDLE_VALUE) CancelIoEx(directory_, &overlapped_);
+            thread_.join();
+        }
+        if (overlapped_.hEvent) CloseHandle(overlapped_.hEvent);
+        if (stop_event_) CloseHandle(stop_event_);
+        if (directory_ != INVALID_HANDLE_VALUE) CloseHandle(directory_);
+    }
+
+    TabWatcher(const TabWatcher&) = delete;
+    TabWatcher& operator=(const TabWatcher&) = delete;
+
+private:
+    void Run() {
+        if (directory_ == INVALID_HANDLE_VALUE || !stop_event_ || !overlapped_.hEvent) return;
+        std::vector<BYTE> buffer(64 * 1024);
+        while (!stopping_) {
+            ResetEvent(overlapped_.hEvent);
+            DWORD bytes = 0;
+            if (!ReadDirectoryChangesW(directory_, buffer.data(),
+                                       static_cast<DWORD>(buffer.size()), FALSE,
+                                       FILE_NOTIFY_CHANGE_FILE_NAME |
+                                           FILE_NOTIFY_CHANGE_DIR_NAME |
+                                           FILE_NOTIFY_CHANGE_SIZE |
+                                           FILE_NOTIFY_CHANGE_LAST_WRITE |
+                                           FILE_NOTIFY_CHANGE_CREATION,
+                                       &bytes, &overlapped_, nullptr)) {
+                break;
+            }
+
+            HANDLE events[] = {stop_event_, overlapped_.hEvent};
+            const DWORD wait = WaitForMultipleObjects(2, events, FALSE, INFINITE);
+            if (wait == WAIT_OBJECT_0) {
+                CancelIoEx(directory_, &overlapped_);
+                break;
+            }
+            if (wait != WAIT_OBJECT_0 + 1) break;
+
+            DWORD transferred = 0;
+            if (!GetOverlappedResult(directory_, &overlapped_, &transferred, FALSE)) break;
+            if (transferred == 0) continue;
+            if (!PostMessageW(target_, kFilesChangedMessage, 0, 0)) break;
+        }
+    }
+
+    HWND target_ = nullptr;
+    std::wstring folder_;
+    HANDLE directory_ = INVALID_HANDLE_VALUE;
+    HANDLE stop_event_ = nullptr;
+    OVERLAPPED overlapped_{};
+    std::thread thread_;
+    std::atomic<bool> stopping_{false};
+};
 
 struct GraphicsFactories {
     Microsoft::WRL::ComPtr<ID2D1Factory> d2d;
@@ -700,10 +770,14 @@ GroupWindow::GroupWindow(App& app, GroupState state)
       initial_x_(state.x),
       initial_y_(state.y) {
     card_w_ = std::clamp(state.width, kMinCardW, kMaxCardW);
-    card_h_ = std::clamp(state.height, kMinCardH, kMaxCardH);
+    expanded_h_ = std::clamp(state.height, kMinCardH, kMaxCardH);
+    locked_ = state.locked;
+    rolled_up_ = state.rolled_up;
+    card_h_ = rolled_up_ ? kRolledCardH : expanded_h_;
 }
 
 GroupWindow::~GroupWindow() {
+    StopWatchers();
     DestroyIcons();
     ReleaseTarget();
 }
@@ -794,12 +868,15 @@ void GroupWindow::Capture(GroupState& state) const {
         state.y = rect.top;
     }
     state.width = card_w_;
-    state.height = card_h_;
+    state.height = expanded_h_;
+    state.locked = locked_;
+    state.rolled_up = rolled_up_;
     state.tabs.reserve(tabs_.size());
     for (const Tab& tab : tabs_) {
         TabState tab_state;
         tab_state.title = tab.title;
         tab_state.folder = tab.folder;
+        tab_state.imported = tab.imported;
         tab_state.paths.reserve(tab.items.size());
         for (const Item& item : tab.items) tab_state.paths.push_back(item.path);
         state.tabs.push_back(std::move(tab_state));
@@ -869,15 +946,24 @@ void GroupWindow::LoadItems() {
         Tab tab;
         tab.title = pending.title.empty() ? L"Tab" : pending.title;
         tab.folder = pending.folder;
+        tab.imported = pending.imported;
         if (!tab.folder.empty() && !IsPathInsideFolder(tab.folder, GroupsRoot())) {
-            tab.folder = CreateTabFolder();
-            needs_save_ = true;
+            if (!tab.imported || !IsDirectory(tab.folder)) {
+                tab.folder = CreateTabFolder();
+                tab.imported = false;
+                needs_save_ = true;
+            }
         }
         if (tab.folder.empty()) {
             tab.folder = CreateTabFolder();
+            tab.imported = false;
             needs_save_ = true;
         } else if (!IsDirectory(tab.folder)) {
-            if (CreateDirectoryW(tab.folder.c_str(), nullptr) != FALSE) {
+            if (tab.imported) {
+                tab.folder = CreateTabFolder();
+                tab.imported = false;
+                needs_save_ = true;
+            } else if (CreateDirectoryW(tab.folder.c_str(), nullptr) != FALSE) {
                 needs_save_ = true;
             }
         }
@@ -933,6 +1019,8 @@ void GroupWindow::LoadItems() {
     hovered_ = -1;
     hovered_tab_ = -1;
     hovered_add_ = false;
+    StartWatchers();
+    SyncTabsFromDisk();
 }
 
 void GroupWindow::AddItemPathToTab(Tab& tab, const std::wstring& path) {
@@ -1176,6 +1264,144 @@ void GroupWindow::SortTab(SortMode mode) {
     RebuildOrder(ActiveTab());
     ActiveTab().start_row = 0;
     Render();
+}
+
+void GroupWindow::ShowTabFolder(int index) const {
+    if (index < 0 || index >= static_cast<int>(tabs_.size())) return;
+    const std::wstring& folder = tabs_[index].folder;
+    if (folder.empty() || !IsDirectory(folder)) {
+        MessageBoxW(hwnd_, L"This tab has no folder on disk.", L"Desktop Secretary",
+                    MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    ShellExecuteW(hwnd_, L"open", L"explorer.exe", (L"\"" + folder + L"\"").c_str(), nullptr,
+                  SW_SHOWNORMAL);
+}
+
+void GroupWindow::ImportFolder() {
+    BROWSEINFOW browse{};
+    browse.hwndOwner = hwnd_;
+    browse.lpszTitle = L"Choose a folder to import as a tab";
+    browse.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_USENEWUI;
+    PIDLIST_ABSOLUTE id = SHBrowseForFolderW(&browse);
+    if (!id) return;
+
+    wchar_t path[MAX_PATH] = {};
+    const bool ok = SHGetPathFromIDListW(id, path) != FALSE;
+    CoTaskMemFree(id);
+    if (!ok || path[0] == L'\0') return;
+
+    const std::wstring folder(path);
+    if (!IsDirectory(folder)) {
+        MessageBoxW(hwnd_, L"The selected folder is not available.", L"Desktop Secretary",
+                    MB_OK | MB_ICONWARNING);
+        return;
+    }
+    const int existing = FindTabByFolder(folder);
+    if (existing >= 0) {
+        SwitchTab(existing);
+        return;
+    }
+
+    Tab tab;
+    tab.title = FileNameOf(folder);
+    if (tab.title.empty()) tab.title = L"Imported";
+    tab.folder = folder;
+    tab.imported = !IsPathInsideFolder(folder, GroupsRoot());
+    tabs_.push_back(std::move(tab));
+    active_tab_ = static_cast<int>(tabs_.size()) - 1;
+    tab_scroll_to_active_ = true;
+    ClearSelection();
+    hovered_ = -1;
+    hovered_tab_ = active_tab_;
+    hovered_add_ = false;
+    StartWatchers();
+    SyncTabsFromDisk();
+    app_.Save();
+    Render();
+}
+
+void GroupWindow::ToggleLocked() {
+    locked_ = !locked_;
+    if (locked_) {
+        if (dragging_) {
+            app_.EndGroupDrag();
+            dragging_ = false;
+            ReleaseCapture();
+        }
+        if (resizing_ != ResizeEdge::None) {
+            resizing_ = ResizeEdge::None;
+            ReleaseCapture();
+        }
+    }
+    app_.Save();
+    Render();
+}
+
+void GroupWindow::ToggleRolledUp() {
+    if (rolled_up_) {
+        card_h_ = expanded_h_;
+        rolled_up_ = false;
+    } else {
+        expanded_h_ = card_h_;
+        card_h_ = kRolledCardH;
+        rolled_up_ = true;
+    }
+    tab_scroll_to_active_ = true;
+    Layout();
+    app_.Save();
+    Render();
+}
+
+void GroupWindow::ReorderTab(int from, int to) {
+    if (from < 0 || from >= static_cast<int>(tabs_.size())) return;
+    if (to < 0) to = 0;
+    if (to >= static_cast<int>(tabs_.size())) to = static_cast<int>(tabs_.size()) - 1;
+    if (from == to) return;
+
+    const int old_active = active_tab_;
+    Tab moved = std::move(tabs_[from]);
+    tabs_.erase(tabs_.begin() + from);
+    tabs_.insert(tabs_.begin() + to, std::move(moved));
+
+    if (old_active == from) {
+        active_tab_ = to;
+    } else if (from < old_active && to >= old_active) {
+        --active_tab_;
+    } else if (from > old_active && to <= old_active) {
+        ++active_tab_;
+    }
+    tab_scroll_to_active_ = true;
+    ClearSelection();
+    hovered_ = -1;
+    hovered_tab_ = active_tab_;
+    hovered_add_ = false;
+    app_.Save();
+    Render();
+}
+
+void GroupWindow::UpdateTabDrag(POINT client) {
+    if (!dragging_tab_) return;
+    const float scale = TotalScale();
+    const int x = static_cast<int>(std::lround(static_cast<double>(client.x) / scale));
+    const int y = static_cast<int>(std::lround(static_cast<double>(client.y) / scale));
+    int target = HitTab(x, y);
+    if (target < 0) target = -1;
+    if (target != tab_drag_target_) {
+        tab_drag_target_ = target;
+        Render();
+    }
+}
+
+void GroupWindow::FinishTabDrag() {
+    const int from = pressed_tab_;
+    const int to = tab_drag_target_;
+    dragging_tab_ = false;
+    tab_drag_armed_ = false;
+    tab_drag_target_ = -1;
+    pressed_tab_ = -1;
+    if (GetCapture() == hwnd_) ReleaseCapture();
+    if (from >= 0 && to >= 0) ReorderTab(from, to);
 }
 
 void GroupWindow::Layout() {
@@ -1523,6 +1749,80 @@ void GroupWindow::ScrollTabs(int delta) {
     Render();
 }
 
+void GroupWindow::StopWatchers() {
+    watchers_.clear();
+}
+
+void GroupWindow::StartWatchers() {
+    StopWatchers();
+    if (!hwnd_) return;
+    watchers_.reserve(tabs_.size());
+    for (const Tab& tab : tabs_) {
+        if (tab.folder.empty()) continue;
+        watchers_.push_back(std::make_unique<TabWatcher>(hwnd_, tab.folder));
+    }
+}
+
+void GroupWindow::SyncTabsFromDisk() {
+    bool any_changed = false;
+    for (Tab& tab : tabs_) {
+        if (tab.folder.empty()) continue;
+        WIN32_FIND_DATAW data{};
+        HANDLE find = FindFirstFileW((tab.folder + L"\\*").c_str(), &data);
+        if (find == INVALID_HANDLE_VALUE) continue;
+
+        std::vector<std::wstring> entries;
+        do {
+            if (wcscmp(data.cFileName, L".") == 0 || wcscmp(data.cFileName, L"..") == 0) {
+                continue;
+            }
+            entries.push_back(tab.folder + L"\\" + data.cFileName);
+        } while (FindNextFileW(find, &data));
+        FindClose(find);
+
+        bool changed = false;
+        for (size_t i = tab.items.size(); i-- > 0;) {
+            if (!IsPathInsideFolder(tab.items[i].path, tab.folder)) continue;
+            if (GetFileAttributesW(tab.items[i].path.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                continue;
+            }
+            if (tab.items[i].d2d_icon) tab.items[i].d2d_icon->Release();
+            tab.items.erase(tab.items.begin() + static_cast<ptrdiff_t>(i));
+            changed = true;
+        }
+
+        for (const std::wstring& path : entries) {
+            bool present = false;
+            for (const Item& item : tab.items) {
+                if (SamePath(item.path, path)) {
+                    present = true;
+                    break;
+                }
+            }
+            if (present) continue;
+
+            Item item;
+            item.path = path;
+            item.name = FileNameOf(path);
+            item.icon_available = true;
+            tab.items.push_back(std::move(item));
+            changed = true;
+        }
+
+        if (changed) {
+            RebuildOrder(tab);
+            needs_save_ = true;
+            any_changed = true;
+        }
+    }
+
+    if (!any_changed) return;
+    ClearSelection();
+    hovered_ = -1;
+    app_.NotifyFilesMoved();
+    Render();
+}
+
 bool GroupWindow::EnsureTarget(int width, int height) {
     if (!renderer_ || !renderer_->Init()) return false;
     if (renderer_->target && renderer_->width == static_cast<UINT>(width) &&
@@ -1792,6 +2092,19 @@ void GroupWindow::Render() {
         tab_x += tab_w + kTabGap;
     }
 
+    if (dragging_tab_ && tab_drag_target_ >= 0 &&
+        tab_drag_target_ < static_cast<int>(tab_hits_.size())) {
+        const RECT& target_rect = tab_hits_[tab_drag_target_];
+        auto guide = solid(Color(110, 190, 255, 220));
+        if (guide && target_rect.right > target_rect.left) {
+            target->DrawLine(D2D1::Point2F(static_cast<float>(target_rect.left),
+                                           static_cast<float>(target_rect.top) - 3),
+                             D2D1::Point2F(static_cast<float>(target_rect.left),
+                                           static_cast<float>(target_rect.bottom) + 3),
+                             guide.Get(), 2.0f);
+        }
+    }
+
     auto plus_fill = solid(Color(255, 255, 255, hovered_add_ ? 30 : 12));
     if (plus_fill) {
         target->FillRoundedRectangle(
@@ -1806,6 +2119,12 @@ void GroupWindow::Render() {
                          D2D1::Point2F(center_x + 5, center_y), plus_ink.Get(), 1.5f);
         target->DrawLine(D2D1::Point2F(center_x, center_y - 5),
                          D2D1::Point2F(center_x, center_y + 5), plus_ink.Get(), 1.5f);
+    }
+
+    if (rolled_up_) {
+        for (Item& item : items) item.hit = RECT{};
+        PresentTarget();
+        return;
     }
 
     for (Item& item : items) item.hit = RECT{};
@@ -2002,6 +2321,7 @@ void GroupWindow::Render() {
             right_string += L" · Filter: ";
             right_string += ActiveTab().filter;
         }
+        if (locked_) right_string += L" · Locked";
         target->DrawText(
             right_string.c_str(), static_cast<UINT32>(right_string.size()),
             renderer_->status_right_format.Get(),
@@ -2009,13 +2329,19 @@ void GroupWindow::Render() {
             muted_brush.Get());
     }
 
+    PresentTarget();
+}
+
+bool GroupWindow::PresentTarget() {
+    if (!renderer_ || !renderer_->target || !hwnd_) return false;
+    ID2D1RenderTarget* target = renderer_->target.Get();
     const HRESULT draw_result = target->EndDraw();
     target->SetTransform(D2D1::Matrix3x2F::Identity());
     if (draw_result == D2DERR_RECREATE_TARGET) {
         ReleaseTarget();
-        return;
+        return false;
     }
-    if (FAILED(draw_result)) return;
+    if (FAILED(draw_result)) return false;
 
     RECT window_rect{};
     GetWindowRect(hwnd_, &window_rect);
@@ -2027,6 +2353,7 @@ void GroupWindow::Render() {
     UpdateLayeredWindow(hwnd_, screen, &destination_point, &size, renderer_->dib_dc, &source, 0,
                         &blend, ULW_ALPHA);
     ReleaseDC(nullptr, screen);
+    return true;
 }
 
 void GroupWindow::ShowMenu(POINT screen) {
@@ -2081,6 +2408,8 @@ void GroupWindow::ShowMenu(POINT screen) {
         }
     }
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(hidden), L"Reopen hidden tab");
+    AppendMenuW(menu, MF_STRING, kMenuShowTabFolder, L"Show current tab folder");
+    AppendMenuW(menu, MF_STRING, kMenuImportFolder, L"Import folder as tab...");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 
     HMENU fonts = CreatePopupMenu();
@@ -2095,10 +2424,15 @@ void GroupWindow::ShowMenu(POINT screen) {
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kMenuNewTab, L"New tab");
     AppendMenuW(menu, MF_STRING, kMenuNewGroup, L"New group");
+    AppendMenuW(menu, MF_STRING | (locked_ ? MF_CHECKED : 0), kMenuLockGroup,
+                L"Lock group position and size");
+    AppendMenuW(menu, MF_STRING, kMenuRollUp,
+                rolled_up_ ? L"Expand group" : L"Roll up group");
     AppendMenuW(menu, MF_STRING, kMenuCloseGroup, L"Hide group");
     app_.AppendGroupsMenu(menu, hwnd_);
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kMenuSettings, L"Settings...");
+    AppendMenuW(menu, MF_STRING, kMenuDiagnostics, L"Diagnostics...");
     AppendMenuW(menu, MF_STRING, kMenuDocumentation, L"Documentation");
     AppendMenuW(menu, MF_STRING, kMenuAbout, L"About Desktop Secretary");
     AppendMenuW(menu, MF_STRING, kMenuCheckUpdates, L"Check for updates...");
@@ -2163,6 +2497,18 @@ void GroupWindow::ShowMenu(POINT screen) {
     case kMenuNewGroup:
         app_.NewGroup();
         break;
+    case kMenuLockGroup:
+        ToggleLocked();
+        break;
+    case kMenuRollUp:
+        ToggleRolledUp();
+        break;
+    case kMenuShowTabFolder:
+        ShowTabFolder(active_tab_);
+        break;
+    case kMenuImportFolder:
+        ImportFolder();
+        break;
     case kMenuCloseGroup:
         if (pending_operations_ > 0) {
             MessageBoxW(hwnd_,
@@ -2175,6 +2521,9 @@ void GroupWindow::ShowMenu(POINT screen) {
         break;
     case kMenuSettings:
         app_.ShowSettings(hwnd_);
+        break;
+    case kMenuDiagnostics:
+        app_.ShowDiagnosticsMenu(hwnd_);
         break;
     case kMenuDocumentation:
         app_.ShowDocumentation(hwnd_);
@@ -2202,6 +2551,8 @@ void GroupWindow::ShowTabMenu(POINT screen, int index) {
     HMENU menu = CreatePopupMenu();
     AppendMenuW(menu, MF_STRING, kTabRename, L"Rename tab...");
     AppendMenuW(menu, MF_STRING, kTabNew, L"New tab");
+    AppendMenuW(menu, MF_STRING, kTabShowFolder, L"Show folder in Explorer");
+    AppendMenuW(menu, MF_STRING, kTabImportFolder, L"Import folder as tab...");
     AppendMenuW(menu, MF_STRING | (tabs_.size() > 1 ? MF_ENABLED : MF_GRAYED), kTabClose,
                 L"Hide tab");
 
@@ -2214,6 +2565,10 @@ void GroupWindow::ShowTabMenu(POINT screen, int index) {
         RenameTab(index);
     } else if (command == kTabNew) {
         AddTab();
+    } else if (command == kTabShowFolder) {
+        ShowTabFolder(index);
+    } else if (command == kTabImportFolder) {
+        ImportFolder();
     } else if (command == kTabClose) {
         CloseTab(index);
     }
@@ -2233,6 +2588,8 @@ void GroupWindow::AddTab() {
     hovered_ = -1;
     hovered_tab_ = -1;
     hovered_add_ = false;
+    StartWatchers();
+    SyncTabsFromDisk();
     app_.Save();
     Render();
 }
@@ -2265,6 +2622,7 @@ void GroupWindow::CloseTab(int index) {
     TabState archived;
     archived.title = tabs_[index].title;
     archived.folder = tabs_[index].folder;
+    archived.imported = tabs_[index].imported;
     archived.paths.reserve(tabs_[index].items.size());
     for (const Item& item : tabs_[index].items) archived.paths.push_back(item.path);
     closed_tabs_.push_back(std::move(archived));
@@ -2287,6 +2645,8 @@ void GroupWindow::CloseTab(int index) {
     hovered_ = -1;
     hovered_tab_ = -1;
     hovered_add_ = false;
+    StartWatchers();
+    SyncTabsFromDisk();
     app_.Save();
     Render();
 }
@@ -2298,15 +2658,26 @@ void GroupWindow::ReopenClosedTab(int index) {
     Tab tab;
     tab.title = saved.title.empty() ? L"Tab" : saved.title;
     tab.folder = saved.folder;
+    tab.imported = saved.imported;
     if (!tab.folder.empty() && !IsPathInsideFolder(tab.folder, GroupsRoot())) {
-        tab.folder = CreateTabFolder();
-        needs_save_ = true;
+        if (!tab.imported || !IsDirectory(tab.folder)) {
+            tab.folder = CreateTabFolder();
+            tab.imported = false;
+            needs_save_ = true;
+        }
     }
     if (tab.folder.empty()) {
         tab.folder = CreateTabFolder();
+        tab.imported = false;
         needs_save_ = true;
     } else if (!IsDirectory(tab.folder)) {
-        if (CreateDirectoryW(tab.folder.c_str(), nullptr) != FALSE) needs_save_ = true;
+        if (tab.imported) {
+            tab.folder = CreateTabFolder();
+            tab.imported = false;
+            needs_save_ = true;
+        } else if (CreateDirectoryW(tab.folder.c_str(), nullptr) != FALSE) {
+            needs_save_ = true;
+        }
     }
 
     for (const std::wstring& path : saved.paths) {
@@ -2343,6 +2714,8 @@ void GroupWindow::ReopenClosedTab(int index) {
     hovered_ = -1;
     hovered_tab_ = -1;
     hovered_add_ = false;
+    StartWatchers();
+    SyncTabsFromDisk();
     app_.Save();
     Render();
 }
@@ -2395,42 +2768,45 @@ GroupWindow::ResizeEdge GroupWindow::HitResizeEdge(int x, int y) const {
 }
 
 void GroupWindow::UpdateResize(POINT cursor) {
+    if (locked_ || rolled_up_) return;
     const float scale = TotalScale();
     const int dx = static_cast<int>(
         std::lround(static_cast<double>(cursor.x - resize_cursor_.x) / scale));
     const int dy = static_cast<int>(
         std::lround(static_cast<double>(cursor.y - resize_cursor_.y) / scale));
 
-    const bool left = resizing_ == ResizeEdge::Left || resizing_ == ResizeEdge::TopLeft ||
-                      resizing_ == ResizeEdge::BottomLeft;
-    const bool right = resizing_ == ResizeEdge::Right || resizing_ == ResizeEdge::TopRight ||
-                       resizing_ == ResizeEdge::BottomRight;
-    const bool top = resizing_ == ResizeEdge::Top || resizing_ == ResizeEdge::TopLeft ||
-                     resizing_ == ResizeEdge::TopRight;
-    const bool bottom = resizing_ == ResizeEdge::Bottom ||
-                        resizing_ == ResizeEdge::BottomLeft ||
-                        resizing_ == ResizeEdge::BottomRight;
+    CardResizeInput input;
+    input.card_w = resize_card_w_;
+    input.card_h = resize_card_h_;
+    input.window_left = resize_window_.left;
+    input.window_top = resize_window_.top;
+    input.window_width = resize_window_.right - resize_window_.left;
+    input.window_height = resize_window_.bottom - resize_window_.top;
+    input.dx = dx;
+    input.dy = dy;
+    input.left = resizing_ == ResizeEdge::Left || resizing_ == ResizeEdge::TopLeft ||
+                 resizing_ == ResizeEdge::BottomLeft;
+    input.right = resizing_ == ResizeEdge::Right || resizing_ == ResizeEdge::TopRight ||
+                  resizing_ == ResizeEdge::BottomRight;
+    input.top = resizing_ == ResizeEdge::Top || resizing_ == ResizeEdge::TopLeft ||
+                resizing_ == ResizeEdge::TopRight;
+    input.bottom = resizing_ == ResizeEdge::Bottom ||
+                   resizing_ == ResizeEdge::BottomLeft ||
+                   resizing_ == ResizeEdge::BottomRight;
+    input.min_w = kMinCardW;
+    input.min_h = kMinCardH;
+    input.max_w = kMaxCardW;
+    input.max_h = kMaxCardH;
+    input.shadow = kShadow;
+    input.scale = static_cast<double>(scale);
+    const CardResizeOutput output = ComputeCardResize(input);
 
-    int new_w = resize_card_w_;
-    int new_h = resize_card_h_;
-    if (left) new_w = resize_card_w_ - dx;
-    if (right) new_w = resize_card_w_ + dx;
-    if (top) new_h = resize_card_h_ - dy;
-    if (bottom) new_h = resize_card_h_ + dy;
-    new_w = std::clamp(new_w, kMinCardW, kMaxCardW);
-    new_h = std::clamp(new_h, kMinCardH, kMaxCardH);
-
-    const int width = S(new_w + kShadow * 2);
-    const int height = S(new_h + kShadow * 2);
-    int window_left = resize_window_.left;
-    int window_top = resize_window_.top;
-    if (left) window_left = resize_window_.right - width;
-    if (top) window_top = resize_window_.bottom - height;
-
-    card_w_ = new_w;
-    card_h_ = new_h;
+    card_w_ = output.card_w;
+    card_h_ = output.card_h;
+    expanded_h_ = card_h_;
     tab_scroll_to_active_ = true;
-    SetWindowPos(hwnd_, nullptr, window_left, window_top, width, height,
+    SetWindowPos(hwnd_, nullptr, output.window_left, output.window_top,
+                 output.window_width, output.window_height,
                  SWP_NOZORDER | SWP_NOACTIVATE);
     Render();
 }
@@ -2472,7 +2848,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         const int x = static_cast<int>(std::lround(static_cast<double>(GET_X_LPARAM(lparam)) / scale));
         const int y = static_cast<int>(std::lround(static_cast<double>(GET_Y_LPARAM(lparam)) / scale));
         const ResizeEdge edge = HitResizeEdge(x, y);
-        if (edge != ResizeEdge::None) {
+        if (!locked_ && !rolled_up_ && edge != ResizeEdge::None) {
             resizing_ = edge;
             SetCapture(hwnd_);
             GetCursorPos(&resize_cursor_);
@@ -2495,7 +2871,12 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         }
         const int tab = HitTab(x, y);
         if (tab >= 0) {
+            pressed_tab_ = tab;
+            tab_press_point_ = POINT{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+            tab_drag_armed_ = true;
+            tab_drag_target_ = -1;
             SwitchTab(tab);
+            SetCapture(hwnd_);
             return 0;
         }
         if (Contains(scrollbar_thumb_, x, y)) {
@@ -2523,18 +2904,56 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             Render();
         } else {
             ClearSelection();
-            dragging_ = true;
-            app_.BeginGroupDrag(*this);
-            SetCapture(hwnd_);
-            GetCursorPos(&drag_cursor_);
-            GetWindowRect(hwnd_, &drag_window_);
+            if (!locked_) {
+                dragging_ = true;
+                app_.BeginGroupDrag(*this);
+                SetCapture(hwnd_);
+                GetCursorPos(&drag_cursor_);
+                GetWindowRect(hwnd_, &drag_window_);
+            } else {
+                Render();
+            }
         }
         return 0;
     }
 
+    case WM_MBUTTONDOWN: {
+        const float scale = TotalScale();
+        const int x = static_cast<int>(std::lround(static_cast<double>(GET_X_LPARAM(lparam)) / scale));
+        const int y = static_cast<int>(std::lround(static_cast<double>(GET_Y_LPARAM(lparam)) / scale));
+        const int tab = HitTab(x, y);
+        if (tab >= 0) CloseTab(tab);
+        return 0;
+    }
+
     case WM_MOUSEMOVE:
+        if (tab_drag_armed_ || dragging_tab_) {
+            const bool left_down = (wparam & MK_LBUTTON) != 0 ||
+                                   (GetKeyState(VK_LBUTTON) & 0x8000) != 0;
+            if (!left_down) {
+                tab_drag_armed_ = false;
+                dragging_tab_ = false;
+                tab_drag_target_ = -1;
+                pressed_tab_ = -1;
+                if (GetCapture() == hwnd_) ReleaseCapture();
+                return 0;
+            }
+            if (!dragging_tab_) {
+                const int dx = GET_X_LPARAM(lparam) - tab_press_point_.x;
+                const int dy = GET_Y_LPARAM(lparam) - tab_press_point_.y;
+                if (std::abs(dx) <= kTabDragThreshold && std::abs(dy) <= kTabDragThreshold) {
+                    return 0;
+                }
+                dragging_tab_ = true;
+                tab_drag_armed_ = false;
+            }
+            UpdateTabDrag(POINT{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)});
+            return 0;
+        }
         if (item_drag_armed_) {
-            if ((GetKeyState(VK_LBUTTON) & 0x8000) == 0) {
+            const bool left_down = (wparam & MK_LBUTTON) != 0 ||
+                                   (GetKeyState(VK_LBUTTON) & 0x8000) != 0;
+            if (!left_down) {
                 item_drag_armed_ = false;
                 pressed_item_ = -1;
             } else {
@@ -2645,6 +3064,17 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return 0;
 
     case WM_LBUTTONUP:
+        if (dragging_tab_) {
+            FinishTabDrag();
+            return 0;
+        }
+        if (tab_drag_armed_) {
+            tab_drag_armed_ = false;
+            pressed_tab_ = -1;
+            tab_drag_target_ = -1;
+            if (GetCapture() == hwnd_) ReleaseCapture();
+            return 0;
+        }
         item_drag_armed_ = false;
         pressed_item_ = -1;
         if (resizing_ != ResizeEdge::None) {
@@ -2669,6 +3099,10 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_CAPTURECHANGED:
         item_drag_armed_ = false;
         pressed_item_ = -1;
+        tab_drag_armed_ = false;
+        dragging_tab_ = false;
+        tab_drag_target_ = -1;
+        pressed_tab_ = -1;
         if (resizing_ != ResizeEdge::None) {
             resizing_ = ResizeEdge::None;
         }
@@ -2740,9 +3174,14 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             const int new_card_h = static_cast<int>(std::lround(
                 static_cast<double>(suggested_height) / scale - kShadow * 2));
             card_w_ = std::clamp(new_card_w, kMinCardW, kMaxCardW);
-            card_h_ = std::clamp(new_card_h, kMinCardH, kMaxCardH);
+            if (!rolled_up_) {
+                expanded_h_ = std::clamp(new_card_h, kMinCardH, kMaxCardH);
+                card_h_ = expanded_h_;
+            }
+            const int window_height =
+                rolled_up_ ? S(kRolledCardH + kShadow * 2) : suggested_height;
             SetWindowPos(hwnd_, nullptr, suggested->left, suggested->top, suggested_width,
-                         suggested_height, SWP_NOZORDER | SWP_NOACTIVATE);
+                         window_height, SWP_NOZORDER | SWP_NOACTIVATE);
         } else {
             Layout();
         }
@@ -2776,7 +3215,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             const int y =
                 static_cast<int>(std::lround(static_cast<double>(point.y) / scale));
             LPCTSTR cursor = IDC_ARROW;
-            switch (HitResizeEdge(x, y)) {
+            switch (locked_ || rolled_up_ ? ResizeEdge::None : HitResizeEdge(x, y)) {
             case ResizeEdge::Left:
             case ResizeEdge::Right:
                 cursor = IDC_SIZEWE;
@@ -2800,6 +3239,10 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             return TRUE;
         }
         return DefWindowProcW(hwnd_, message, wparam, lparam);
+
+    case kFilesChangedMessage:
+        SyncTabsFromDisk();
+        return 0;
 
     case kUndoCompleteMessage: {
         auto* result = reinterpret_cast<UndoResult*>(lparam);
@@ -2964,6 +3407,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return 0;
 
     case WM_DESTROY:
+        StopWatchers();
         if (dragging_) app_.EndGroupDrag();
         if (drop_) {
             RevokeDragDrop(hwnd_);

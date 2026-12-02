@@ -59,6 +59,34 @@ void TrimLine(std::wstring& line) {
     if (!line.empty() && line.front() == 0xFEFF) line.erase(line.begin());
 }
 
+bool WriteTextAtomic(const std::wstring& path, const std::wstring& text) {
+    if (path.empty()) return false;
+    const std::wstring temp = path + L".tmp";
+    HANDLE file = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+
+    const WORD bom = 0xFEFF;
+    DWORD written = 0;
+    const bool wrote_bom =
+        WriteFile(file, &bom, sizeof(bom), &written, nullptr) != FALSE &&
+        written == sizeof(bom);
+    const DWORD text_bytes = static_cast<DWORD>(text.size() * sizeof(wchar_t));
+    const bool wrote_text =
+        wrote_bom && WriteFile(file, text.data(), text_bytes, &written, nullptr) != FALSE &&
+        written == text_bytes;
+    const bool flushed = wrote_text && FlushFileBuffers(file) != FALSE;
+    CloseHandle(file);
+
+    if (!flushed ||
+        !MoveFileExW(temp.c_str(), path.c_str(),
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileW(temp.c_str());
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 std::wstring StateFilePath() {
@@ -67,27 +95,41 @@ std::wstring StateFilePath() {
     return folder + L"\\" + kFileName;
 }
 
-AppState LoadState() {
-    AppState state;
+std::wstring StateBackupPath() {
     const std::wstring path = StateFilePath();
-    if (path.empty()) return state;
+    return path.empty() ? std::wstring() : path + L".bak";
+}
 
-    const std::wstring text = ReadAll(path);
-    if (text.empty()) return state;
+std::wstring LayoutSnapshotPath() {
+    const std::wstring folder = StateFolder();
+    if (folder.empty()) return {};
+    return folder + L"\\layout.snapshot.ini";
+}
 
-    const bool has_tab_lines = text.find(L"\ntab\t") != std::wstring::npos ||
-                               text.find(L"\nclosed_tab\t") != std::wstring::npos;
-    const bool version3 = text.rfind(L"v3", 0) == 0;
+AppState ParseStateText(const std::wstring& input_text) {
+    AppState state;
+    if (input_text.empty()) return state;
+
+    std::wstring normalized = input_text;
+    if (!normalized.empty() && normalized.front() == 0xFEFF) normalized.erase(normalized.begin());
+
+    const bool has_tab_lines = normalized.find(L"\ntab\t") != std::wstring::npos ||
+                               normalized.find(L"\nclosed_tab\t") != std::wstring::npos;
+    const bool version4 = normalized.rfind(L"v4", 0) == 0;
+    const bool version3 = version4 || normalized.rfind(L"v3", 0) == 0;
     GroupState* current = nullptr;
 
     size_t start = 0;
-    while (start <= text.size()) {
-        size_t end = text.find(L'\n', start);
-        if (end == std::wstring::npos) end = text.size();
-        std::wstring line = text.substr(start, end - start);
+    while (start <= normalized.size()) {
+        size_t end = normalized.find(L'\n', start);
+        if (end == std::wstring::npos) end = normalized.size();
+        std::wstring line = normalized.substr(start, end - start);
         start = end + 1;
         TrimLine(line);
-        if (line.empty() || line == L"v1" || line == L"v2" || line == L"v3") continue;
+        if (line.empty() || line == L"v1" || line == L"v2" || line == L"v3" ||
+            line == L"v4") {
+            continue;
+        }
 
         if (line.rfind(L"scale=", 0) == 0) {
             const float value = static_cast<float>(_wtof(line.c_str() + 6));
@@ -97,6 +139,12 @@ AppState LoadState() {
 
         if (line.rfind(L"snap=", 0) == 0) {
             state.snap = _wtoi(line.c_str() + 5) != 0;
+            continue;
+        }
+
+        if (line.rfind(L"snap_gap=", 0) == 0) {
+            const int value = _wtoi(line.c_str() + 9);
+            state.snap_gap = std::clamp(value, 0, 48);
             continue;
         }
 
@@ -125,6 +173,10 @@ AppState LoadState() {
                 } else if (fields.size() >= 5) {
                     group.active_tab = _wtoi(fields[4].c_str());
                 }
+            }
+            if (version4 && fields.size() >= 9) {
+                group.locked = _wtoi(fields[7].c_str()) != 0;
+                group.rolled_up = _wtoi(fields[8].c_str()) != 0;
             }
 
             std::vector<GroupState>& target =
@@ -158,6 +210,10 @@ AppState LoadState() {
                 tab.folder = fields[2];
                 path_start = 3;
             }
+            if (version4) {
+                if (fields.size() >= 4) tab.imported = _wtoi(fields[3].c_str()) != 0;
+                path_start = 4;
+            }
             for (size_t i = path_start; i < fields.size(); ++i) {
                 if (!fields[i].empty()) tab.paths.push_back(fields[i]);
             }
@@ -190,38 +246,32 @@ AppState LoadState() {
     return state;
 }
 
-bool SaveState(const AppState& state) {
-    const std::wstring path = StateFilePath();
-    if (path.empty()) return false;
-
-    size_t reserve = 64;
-    for (const GroupState& group : state.groups) {
-        reserve += group.title.size() + 64;
+std::wstring SerializeStateText(const AppState& state) {
+    size_t reserve = 96;
+    const auto reserve_group = [&reserve](const GroupState& group) {
+        reserve += group.title.size() + 96;
         for (const TabState& tab : group.tabs) {
-            reserve += tab.title.size() + tab.folder.size() + 16;
+            reserve += tab.title.size() + tab.folder.size() + 24;
             for (const std::wstring& item : tab.paths) reserve += item.size() + 1;
         }
         for (const TabState& tab : group.closed_tabs) {
-            reserve += tab.title.size() + tab.folder.size() + 16;
+            reserve += tab.title.size() + tab.folder.size() + 24;
             for (const std::wstring& item : tab.paths) reserve += item.size() + 1;
         }
-    }
+    };
+    for (const GroupState& group : state.groups) reserve_group(group);
+    for (const GroupState& group : state.closed_groups) reserve_group(group);
     for (const std::wstring& folder : state.ignored_folders) reserve += folder.size() + 20;
-    for (const GroupState& group : state.closed_groups) {
-        reserve += group.title.size() + 64;
-        for (const TabState& tab : group.tabs) {
-            reserve += tab.title.size() + tab.folder.size() + 16;
-            for (const std::wstring& item : tab.paths) reserve += item.size() + 1;
-        }
-    }
 
     std::wstring text;
     text.reserve(reserve);
-    text = L"v3\r\n";
+    text = L"v4\r\n";
     wchar_t line[64];
     swprintf_s(line, L"scale=%.2f\r\n", std::clamp(state.scale, 0.8f, 1.5f));
     text += line;
     text += state.snap ? L"snap=1\r\n" : L"snap=0\r\n";
+    swprintf_s(line, L"snap_gap=%d\r\n", std::clamp(state.snap_gap, 0, 48));
+    text += line;
     for (const std::wstring& folder : state.ignored_folders) {
         text += L"ignored_folder\t";
         text += folder;
@@ -234,6 +284,8 @@ bool SaveState(const AppState& state) {
         text += tab.title;
         text += L"\t";
         text += tab.folder;
+        text += L"\t";
+        text += tab.imported ? L"1" : L"0";
         for (const std::wstring& item : tab.paths) {
             text += L"\t";
             text += item;
@@ -256,6 +308,10 @@ bool SaveState(const AppState& state) {
         text += std::to_wstring(group.height);
         text += L"\t";
         text += std::to_wstring(std::max(0, group.active_tab));
+        text += L"\t";
+        text += group.locked ? L"1" : L"0";
+        text += L"\t";
+        text += group.rolled_up ? L"1" : L"0";
         text += L"\r\n";
 
         if (group.tabs.empty()) {
@@ -274,29 +330,33 @@ bool SaveState(const AppState& state) {
     for (const GroupState& group : state.closed_groups) {
         append_group(group, L"closed_group", L"closed_tab");
     }
+    return text;
+}
 
-    const std::wstring temp = path + L".tmp";
-    HANDLE file = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
-                              FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return false;
+AppState LoadStateFromFile(const std::wstring& path) {
+    if (path.empty()) return {};
+    return ParseStateText(ReadAll(path));
+}
 
-    const WORD bom = 0xFEFF;
-    DWORD written = 0;
-    const bool wrote_bom =
-        WriteFile(file, &bom, sizeof(bom), &written, nullptr) != FALSE &&
-        written == sizeof(bom);
-    const DWORD text_bytes = static_cast<DWORD>(text.size() * sizeof(wchar_t));
-    const bool wrote_text =
-        wrote_bom && WriteFile(file, text.data(), text_bytes, &written, nullptr) != FALSE &&
-        written == text_bytes;
-    const bool flushed = wrote_text && FlushFileBuffers(file) != FALSE;
-    CloseHandle(file);
+bool SaveStateToFile(const std::wstring& path, const AppState& state) {
+    return WriteTextAtomic(path, SerializeStateText(state));
+}
 
-    if (!flushed ||
-        !MoveFileExW(temp.c_str(), path.c_str(),
-                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        DeleteFileW(temp.c_str());
-        return false;
+AppState LoadState() {
+    const std::wstring path = StateFilePath();
+    if (path.empty()) return {};
+    return LoadStateFromFile(path);
+}
+
+bool SaveState(const AppState& state) {
+    const std::wstring path = StateFilePath();
+    if (path.empty()) return false;
+
+    // Keep the previous snapshot before replacing the live file. Do not copy a
+    // corrupt/empty live file over an existing good recovery point.
+    const AppState previous = LoadStateFromFile(path);
+    if (!previous.groups.empty() || !previous.closed_groups.empty()) {
+        CopyFileW(path.c_str(), (path + L".bak").c_str(), FALSE);
     }
-    return true;
+    return SaveStateToFile(path, state);
 }

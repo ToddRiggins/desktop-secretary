@@ -7,6 +7,7 @@ struct TabState {
     std::wstring title;
     std::wstring folder;
     std::vector<std::wstring> paths;
+    bool imported = false;
 };
 
 struct GroupState {
@@ -18,16 +19,27 @@ struct GroupState {
     int active_tab = 0;
     std::vector<TabState> tabs;
     std::vector<TabState> closed_tabs;
+    bool locked = false;
+    bool rolled_up = false;
 };
 
 struct AppState {
     float scale = 1.15f;
     bool snap = true;
+    int snap_gap = 8;
     std::vector<GroupState> groups;
     std::vector<GroupState> closed_groups;
     std::vector<std::wstring> ignored_folders;
 };
 
 std::wstring StateFilePath();
+std::wstring StateBackupPath();
+std::wstring LayoutSnapshotPath();
 AppState LoadState();
 bool SaveState(const AppState& state);
+
+// Pure state text conversion, exposed for diagnostics and tests.
+AppState ParseStateText(const std::wstring& text);
+std::wstring SerializeStateText(const AppState& state);
+AppState LoadStateFromFile(const std::wstring& path);
+bool SaveStateToFile(const std::wstring& path, const AppState& state);

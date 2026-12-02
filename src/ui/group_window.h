@@ -14,6 +14,7 @@
 #include "ui/drop_target.h"
 
 class App;
+class TabWatcher;
 struct Renderer;
 
 struct IconBitmap {
@@ -74,6 +75,7 @@ private:
         std::wstring filter;
         std::vector<int> order;
         SortMode sort_mode = SortMode::Name;
+        bool imported = false;
     };
 
     struct MoveJournalEntry {
@@ -106,6 +108,7 @@ private:
     void ReleaseIconBitmaps();
 
     void Render();
+    bool PresentTarget();
     void Layout();
     int HitItem(int x, int y) const;
     void OpenItem(int index) const;
@@ -117,11 +120,21 @@ private:
     void RenameTab(int index);
     void CloseTab(int index);
     void ReopenClosedTab(int index);
+    void ShowTabFolder(int index) const;
+    void ImportFolder();
+    void ToggleLocked();
+    void ToggleRolledUp();
+    void ReorderTab(int from, int to);
+    void UpdateTabDrag(POINT client);
+    void FinishTabDrag();
     void SwitchTab(int index);
     void ScrollBy(int rows);
     void ScrollTabs(int delta);
     bool UpdateHoverFromCursor();
     void RebuildOrder(Tab& tab);
+    void StartWatchers();
+    void StopWatchers();
+    void SyncTabsFromDisk();
     void FilterTab();
     void ClearFilter();
     void SortTab(SortMode mode);
@@ -160,7 +173,11 @@ private:
     std::vector<TabState> pending_tabs_;
     std::vector<TabState> pending_closed_tabs_;
     std::vector<TabState> closed_tabs_;
+    std::vector<std::unique_ptr<TabWatcher>> watchers_;
     bool needs_save_ = false;
+    bool locked_ = false;
+    bool rolled_up_ = false;
+    int expanded_h_ = 420;
     int initial_active_tab_ = 0;
     int active_tab_ = 0;
     float user_scale_ = 1.0f;
@@ -182,6 +199,11 @@ private:
     std::wstring selection_anchor_;
     int hovered_tab_ = -1;
     bool hovered_add_ = false;
+    int pressed_tab_ = -1;
+    POINT tab_press_point_{};
+    bool tab_drag_armed_ = false;
+    bool dragging_tab_ = false;
+    int tab_drag_target_ = -1;
     std::vector<RECT> tab_hits_;
     RECT add_tab_hit_{};
     RECT tab_scroll_left_hit_{};
