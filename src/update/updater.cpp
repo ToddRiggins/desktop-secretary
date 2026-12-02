@@ -258,6 +258,35 @@ bool JsonBool(const std::wstring& json, size_t start, size_t end, const wchar_t*
     return false;
 }
 
+ReleaseCandidate ParseReleaseCandidate(const std::wstring& json, size_t pos, size_t end) {
+    ReleaseCandidate release;
+    release.version = JsonString(json, pos, L"tag_name");
+
+    bool draft = false;
+    bool prerelease = false;
+    if (JsonBool(json, pos, end, L"draft", draft)) release.draft = draft;
+    if (JsonBool(json, pos, end, L"prerelease", prerelease)) {
+        release.prerelease = prerelease;
+    }
+
+    const size_t assets = json.find(L"\"assets\"", pos);
+    if (assets != std::wstring::npos && assets < end) {
+        size_t name_pos = assets;
+        while ((name_pos = json.find(L"\"name\"", name_pos)) != std::wstring::npos &&
+               name_pos < end) {
+            size_t asset_end = json.find(L"\"name\"", name_pos + 6);
+            if (asset_end == std::wstring::npos || asset_end > end) asset_end = end;
+            ReleaseAsset asset;
+            asset.name = JsonStringRange(json, name_pos, asset_end, L"name");
+            asset.url = JsonStringRange(json, name_pos, asset_end, L"browser_download_url");
+            asset.digest = JsonStringRange(json, name_pos, asset_end, L"digest");
+            if (!asset.name.empty()) release.assets.push_back(std::move(asset));
+            name_pos = asset_end;
+        }
+    }
+    return release;
+}
+
 UpdateCheck QueryLatestRelease(const std::atomic<bool>* cancel = nullptr) {
     UpdateCheck check;
     const std::wstring path = L"/repos/" + std::wstring(kUpdateRepoOwner) + L"/" +
@@ -274,34 +303,9 @@ UpdateCheck QueryLatestRelease(const std::atomic<bool>* cancel = nullptr) {
     size_t pos = 0;
     while ((pos = json.find(L"\"tag_name\"", pos)) != std::wstring::npos) {
         if (cancel && cancel->load()) return check;
-        ReleaseCandidate release;
-        release.version = JsonString(json, pos, L"tag_name");
         size_t next = json.find(L"\"tag_name\"", pos + 10);
         if (next == std::wstring::npos) next = json.size();
-
-        bool draft = false;
-        bool prerelease = false;
-        if (JsonBool(json, pos, next, L"draft", draft)) release.draft = draft;
-        if (JsonBool(json, pos, next, L"prerelease", prerelease)) {
-            release.prerelease = prerelease;
-        }
-
-        const size_t assets = json.find(L"\"assets\"", pos);
-        if (assets != std::wstring::npos && assets < next) {
-            size_t name_pos = assets;
-            while ((name_pos = json.find(L"\"name\"", name_pos)) != std::wstring::npos &&
-                   name_pos < next) {
-                size_t asset_end = json.find(L"\"name\"", name_pos + 6);
-                if (asset_end == std::wstring::npos || asset_end > next) asset_end = next;
-                ReleaseAsset asset;
-                asset.name = JsonStringRange(json, name_pos, asset_end, L"name");
-                asset.url = JsonStringRange(json, name_pos, asset_end, L"browser_download_url");
-                asset.digest = JsonStringRange(json, name_pos, asset_end, L"digest");
-                if (!asset.name.empty()) release.assets.push_back(std::move(asset));
-                name_pos = asset_end;
-            }
-        }
-        releases.push_back(std::move(release));
+        releases.push_back(ParseReleaseCandidate(json, pos, next));
         pos = next;
     }
 
@@ -317,6 +321,29 @@ UpdateCheck QueryLatestRelease(const std::atomic<bool>* cancel = nullptr) {
                 IsNewerVersion(release.version, kAppVersion)) {
                 check.rejected_for_digest = true;
                 break;
+            }
+        }
+
+        // The release-list endpoint can lag behind a newly published release. Ask the
+        // latest-release endpoint as well so a new update does not appear to be missing.
+        std::string latest_body;
+        const std::wstring latest_path = L"/repos/" + std::wstring(kUpdateRepoOwner) + L"/" +
+                                         kUpdateRepoName + L"/releases/latest";
+        if (HttpGet(L"api.github.com", latest_path, latest_body, cancel)) {
+            const std::wstring latest_json = Utf8ToWide(latest_body);
+            if (!latest_json.empty()) {
+                const ReleaseCandidate latest =
+                    ParseReleaseCandidate(latest_json, 0, latest_json.size());
+                const UpdateSelection latest_selected = SelectUpdate({latest}, kAppVersion);
+                if (latest_selected.available) {
+                    check.available = true;
+                    check.version = latest_selected.version;
+                    check.url = latest_selected.url;
+                    check.digest = latest_selected.digest;
+                } else if (!latest.draft && !latest.prerelease &&
+                           IsNewerVersion(latest.version, kAppVersion)) {
+                    check.rejected_for_digest = true;
+                }
             }
         }
     }
