@@ -25,7 +25,7 @@ std::wstring Utf8ToWide(const std::string& text);
 
 constexpr wchar_t kUpdateTitle[] = L"Desktop Secretary update";
 constexpr wchar_t kReleasePage[] =
-    L"https://github.com/ToddRiggins/desktop-secretary-releases/releases/latest";
+    L"https://toddriggins.github.io/desktop-secretary-releases/";
 constexpr wchar_t kProgressClass[] = L"DesktopSecretaryUpdateProgress";
 constexpr wchar_t kCheckClass[] = L"DesktopSecretaryUpdateCheck";
 
@@ -954,7 +954,7 @@ void CheckForUpdates(HWND owner) {
     if (!CheckWithProgress(owner, check, cancelled)) {
         if (!cancelled) {
             ShowUpdateFallback(owner, L"Could not check for updates.",
-                               L"Check your internet connection, or open the release page "
+                               L"Check your internet connection, or open the download page "
                                L"and download the latest installer manually.");
         }
         return;
@@ -962,7 +962,7 @@ void CheckForUpdates(HWND owner) {
 
     if (!check.success) {
         ShowUpdateFallback(owner, L"Could not check for updates.",
-                           L"Check your internet connection, or open the release page and "
+                           L"Check your internet connection, or open the download page and "
                            L"download the latest installer manually.");
         return;
     }
@@ -976,7 +976,7 @@ void CheckForUpdates(HWND owner) {
             MessageBoxW(owner,
                         L"A newer release is available, but it has no SHA-256 digest to "
                         L"verify. Desktop Secretary will not download an unverified "
-                        L"installer. Open the release page manually if you accept that risk.",
+                        L"installer. Open the download page manually if you accept that risk.",
                         kUpdateTitle, MB_OK | MB_ICONWARNING);
             return;
         }
@@ -1004,14 +1004,14 @@ void ShowUpdatePrompt(HWND owner, const UpdateInfo& update) {
     const std::wstring destination = TempInstallerPath(update.version);
     if (destination.empty()) {
         ShowUpdateFallback(owner, L"Could not build a download path.",
-                           L"Open the release page and download the installer manually.");
+                           L"Open the download page and download the installer manually.");
         return;
     }
 
     if (!DownloadWithProgress(owner, update.url, destination, update.digest)) {
         ShowUpdateFallback(owner, L"The update could not be downloaded or verified.",
                            L"The download failed its SHA-256 integrity check, or was "
-                           L"interrupted. Open the release page and download the installer "
+                           L"interrupted. Open the download page and download the installer "
                            L"manually.");
         return;
     }
@@ -1024,7 +1024,7 @@ void ShowUpdatePrompt(HWND owner, const UpdateInfo& update) {
             ShellExecuteW(owner, L"open", destination.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         if (reinterpret_cast<INT_PTR>(result) <= 32) {
             ShowUpdateFallback(owner, L"The installer could not be launched.",
-                               L"Open the release page and download the installer manually.");
+                               L"Open the download page and download the installer manually.");
             return;
         }
 
