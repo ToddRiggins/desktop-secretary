@@ -109,7 +109,7 @@
     <p class="sub">A native Windows organizer built from small, translucent group windows.
       Drop real files into a tab, drag them back out, and let the desktop stay clean.</p>
     <div class="chips">
-      <span class="chip"><strong>Version</strong> 0.6.19</span>
+      <span class="chip"><strong>Version</strong> 0.6.20</span>
       <span class="chip"><strong>Windows</strong> 10 / 11 x64</span>
       <span class="chip"><strong>Rendering</strong> Direct2D + DirectWrite</span>
       <span class="chip"><strong>License</strong> MIT</span>
@@ -127,7 +127,7 @@
 
   <h2>Install</h2>
   <p>Open the <a href="https://toddriggins.github.io/desktop-secretary-releases/">download page</a> and download
-    <code>DesktopSecretary-Setup-0.6.19.exe</code>, then run it. The installer is per-user and does not require
+    <code>DesktopSecretary-Setup-0.6.20.exe</code>, then run it. The installer is per-user and does not require
     administrator rights.</p>
   <p>It installs to <code>%LOCALAPPDATA%\Programs\Desktop Secretary</code>, adds a Start
     menu shortcut, and creates an uninstaller in Windows Settings → Apps.</p>
@@ -149,8 +149,8 @@
     <tr><td>Switch tab</td><td>Click the tab.</td></tr>
     <tr><td>Add a tab</td><td>Right-click a tab → <em>New tab</em>; give it a name.</td></tr>
     <tr><td>Rename a tab</td><td>Double-click the tab, or right-click → <em>Rename tab…</em>.</td></tr>
-    <tr><td>Change tab color</td><td>Right-click the tab → <em>Tab color</em>, then pick a palette color, <em>Custom color…</em>, or <em>Default</em>. Dark colors use light text with a black shadow.</td></tr>
-    <tr><td>Change tab view</td><td>Each tab keeps its own view: Large icons, Medium icons, Small icons, List, or Details. In icons view, <kbd>Ctrl</kbd>+mouse wheel changes the icon size.</td><td>Right-click the tab or empty card area → <em>View</em> → choose a mode. The choice is saved with the tab.</td></tr>
+    <tr><td>Change tab color</td><td>Right-click the tab → <em>Tab color</em>, then pick a palette color, <em>Custom color…</em>, or <em>Default</em>. Colored tabs use white labels with a black shadow.</td></tr>
+    <tr><td>Change tab view</td><td>Each tab keeps its own view: Large icons, Medium icons, Small icons, List, or Details. In icons view, <kbd>Ctrl</kbd>+mouse wheel changes the icon size. Right-click the tab or empty card area → <em>View</em> → choose a mode. The choice is saved with the tab.</td></tr>
     <tr><td>Reorder tabs</td><td>Drag a tab onto another tab. The tab strip scrolls with chevrons when it overflows.</td></tr>
     <tr><td>Hide a tab</td><td>Middle-click it, or right-click → <em>Hide tab</em>. The tab is removed from the strip, but its folder and files remain and it can be restored with <em>Reopen hidden tab</em>. The last tab cannot be hidden.</td></tr>
     <tr><td>Remove a tab</td><td>Right-click → <em>Remove tab...</em> moves its files and folders to the Desktop, then removes the tab permanently. The last tab cannot be removed; use <em>Remove group...</em> instead.</td></tr>
@@ -319,7 +319,7 @@
   <h2>Data and privacy</h2>
   <table>
     <tr><th>Path</th><th>Contents</th></tr>
-    <tr><td><code>%APPDATA%\Desktop Secretary\state.ini</code></td><td>Group positions, sizes, tab colors, active tabs, font scale, snapping, and hidden groups.</td></tr>
+    <tr><td><code>%APPDATA%\Desktop Secretary\state.ini</code></td><td>Group positions, sizes, tab colors, active tabs, per-tab views, font scale, snapping, and hidden groups.</td></tr>
     <tr><td><code>%APPDATA%\Desktop Secretary\state.ini.bak</code></td><td>Previous automatic state backup.</td></tr>
     <tr><td><code>%APPDATA%\Desktop Secretary\app.log</code></td><td>Diagnostics log.</td></tr>
     <tr><td><code>%APPDATA%\Desktop Secretary\layout.snapshot.ini</code></td><td>Layout snapshot saved from Diagnostics.</td></tr>
@@ -360,7 +360,7 @@ build\Release\DesktopSecretary.exe</pre>
   </ul>
 
   <div class="footer">
-    Desktop Secretary 0.6.19 · MIT License · Built with Win32, Direct2D, and DirectWrite.
+    Desktop Secretary 0.6.20 · MIT License · Built with Win32, Direct2D, and DirectWrite.
   </div>
 </div>
 </body>
