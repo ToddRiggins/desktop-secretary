@@ -16,6 +16,7 @@
 
 class App;
 class TabWatcher;
+struct FolderSizeIndex;
 struct Renderer;
 
 struct FileChange {
@@ -78,6 +79,7 @@ private:
         bool size_pending = false;
         unsigned long long size_generation = 0;
         unsigned long long folder_modified = 0;
+        std::shared_ptr<FolderSizeIndex> size_index;
         Microsoft::WRL::ComPtr<IDWriteTextLayout> text_layout;
         float text_layout_width = 0.0f;
         unsigned long long text_layout_generation = 0;

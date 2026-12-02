@@ -138,6 +138,7 @@ constexpr UINT_PTR kFolderSizeRefreshTimer = 1;
 struct FolderSizeResult {
     std::wstring path;
     unsigned long long size = 0;
+    std::shared_ptr<FolderSizeIndex> index;
     unsigned long long generation = 0;
     unsigned long long modified = 0;
 };
@@ -328,6 +329,51 @@ bool IsPathInsideFolder(const std::wstring& path, const std::wstring& folder) {
     return next == L'\\' || next == L'/';
 }
 
+
+std::wstring ParentDirectoryOf(const std::wstring& path) {
+    const size_t slash = path.find_last_of(L"\\/");
+    if (slash == std::wstring::npos) return {};
+    std::wstring parent = path.substr(0, slash);
+    if (slash == 2 && path.size() > 2 && path[1] == L':') parent += L'\\';
+    return parent;
+}
+
+bool AddDirectoryDelta(FolderSizeIndex& index, const std::wstring& start,
+                       const std::wstring& stop, long long delta) {
+    std::wstring directory = start;
+    for (;;) {
+        const auto found = index.recursive.find(directory);
+        if (found == index.recursive.end()) return false;
+        const long long updated = static_cast<long long>(found->second) + delta;
+        found->second = updated > 0 ? static_cast<unsigned long long>(updated) : 0;
+        if (SamePath(directory, stop)) return true;
+        const std::wstring parent = ParentDirectoryOf(directory);
+        if (parent.empty() || SamePath(parent, directory)) return false;
+        directory = parent;
+    }
+}
+
+void EraseDirectoryIndex(FolderSizeIndex& index, const std::wstring& root) {
+    for (auto it = index.direct.begin(); it != index.direct.end();) {
+        if (SamePath(it->first, root) || IsPathInsideFolder(it->first, root)) {
+            it = index.direct.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = index.recursive.begin(); it != index.recursive.end();) {
+        if (SamePath(it->first, root) || IsPathInsideFolder(it->first, root)) {
+            it = index.recursive.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+void MergeDirectoryIndex(FolderSizeIndex& target, const FolderSizeIndex& source) {
+    for (const auto& entry : source.direct) target.direct[entry.first] = entry.second;
+    for (const auto& entry : source.recursive) target.recursive[entry.first] = entry.second;
+}
 
 std::wstring GroupsRoot() {
     const std::wstring local = LocalAppDataFolder();
@@ -1866,12 +1912,14 @@ void GroupWindow::RebuildOrder(Tab& tab) {
             } else {
                 item.size = (static_cast<unsigned long long>(data.nFileSizeHigh) << 32) |
                             data.nFileSizeLow;
+                item.size_index.reset();
                 item.size_loaded = true;
                 item.size_pending = false;
                 item.folder_modified = 0;
             }
             tab.total_size += item.size;
         } else {
+            item.size_index.reset();
             item.size_loaded = false;
             item.size_pending = false;
             item.folder_modified = 0;
@@ -1956,8 +2004,9 @@ void GroupWindow::RequestFolderSizes() {
         const unsigned long long generation = item.size_generation;
         const unsigned long long modified = item.folder_modified;
         if (!app_.PostSizeTask([target, path, generation, modified] {
-                auto* result = new FolderSizeResult{path, FolderSizeRecursive(path), generation,
-                                                    modified};
+                auto index = std::make_shared<FolderSizeIndex>(ScanFolderSize(path));
+                auto* result = new FolderSizeResult{path, index->total, std::move(index),
+                                                    generation, modified};
                 if (!PostMessageW(target, kFolderSizeMessage, 0,
                                   reinterpret_cast<LPARAM>(result))) {
                     delete result;
@@ -2167,6 +2216,7 @@ void GroupWindow::SyncTabsFromDisk() {
                 // Only this folder's direct contents changed; do not force a
                 // rescan of every other folder in the tab.
                 item.size = 0;
+                item.size_index.reset();
                 item.size_loaded = false;
                 item.size_pending = false;
                 ++item.size_generation;
@@ -2195,6 +2245,7 @@ void GroupWindow::ApplyFileChanges(const std::vector<FileChange>& changes) {
     std::vector<bool> changed_tabs(tabs_.size(), false);
     bool any_changed = false;
     bool nested_refresh = false;
+    bool cache_updated = false;
 
     for (const FileChange& change : changes) {
         const int tab_index = FindTabByFolder(change.tab_folder);
@@ -2225,24 +2276,155 @@ void GroupWindow::ApplyFileChanges(const std::vector<FileChange>& changes) {
             if (folder_index < 0) continue;
 
             Item& folder = tab.items[folder_index];
-            if (folder.size_loaded || folder.size_pending || folder.size != 0) {
-                tab.total_size -= std::min(tab.total_size, folder.size);
-                folder.size = 0;
-                folder.size_loaded = false;
-                folder.size_pending = false;
-                ++folder.size_generation;
+            const auto fallback = [&] {
+                if (folder.size_loaded || folder.size_pending || folder.size != 0 ||
+                    folder.size_index) {
+                    tab.total_size -= std::min(tab.total_size, folder.size);
+                    folder.size = 0;
+                    folder.size_index.reset();
+                    folder.size_loaded = false;
+                    folder.size_pending = false;
+                    ++folder.size_generation;
+                }
+                RemoveFolderSizeCache(folder.path);
+                WIN32_FILE_ATTRIBUTE_DATA attributes{};
+                if (GetFileAttributesExW(folder.path.c_str(), GetFileExInfoStandard,
+                                         &attributes)) {
+                    folder.folder_modified =
+                        (static_cast<unsigned long long>(
+                             attributes.ftLastWriteTime.dwHighDateTime)
+                         << 32) |
+                        attributes.ftLastWriteTime.dwLowDateTime;
+                }
+                changed_tabs[static_cast<size_t>(tab_index)] = true;
+                any_changed = true;
+                nested_refresh = true;
+            };
+
+            const std::shared_ptr<FolderSizeIndex> index = folder.size_index;
+            const std::wstring parent = ParentDirectoryOf(change.path);
+            if (!index || parent.empty() ||
+                index->direct.find(parent) == index->direct.end()) {
+                fallback();
+                continue;
             }
-            RemoveFolderSizeCache(folder.path);
+
+            const auto apply_delta = [&](long long delta) {
+                if (delta >= 0) {
+                    const unsigned long long amount = static_cast<unsigned long long>(delta);
+                    folder.size += amount;
+                    tab.total_size += amount;
+                    index->total += amount;
+                } else {
+                    const unsigned long long amount =
+                        static_cast<unsigned long long>(-delta);
+                    const unsigned long long removed =
+                        std::min(amount, folder.size);
+                    folder.size -= removed;
+                    tab.total_size -= std::min(tab.total_size, removed);
+                    index->total -= std::min(index->total, removed);
+                }
+            };
+
+            const auto update_folder_modified = [&] {
+                WIN32_FILE_ATTRIBUTE_DATA attributes{};
+                if (GetFileAttributesExW(folder.path.c_str(), GetFileExInfoStandard,
+                                         &attributes)) {
+                    folder.folder_modified =
+                        (static_cast<unsigned long long>(
+                             attributes.ftLastWriteTime.dwHighDateTime)
+                         << 32) |
+                        attributes.ftLastWriteTime.dwLowDateTime;
+                }
+            };
+
+            const auto update_direct = [&]() -> bool {
+                WIN32_FILE_ATTRIBUTE_DATA attributes{};
+                if (!GetFileAttributesExW(parent.c_str(), GetFileExInfoStandard,
+                                          &attributes) ||
+                    (attributes.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+                    return false;
+                }
+                const auto current = index->direct.find(parent);
+                if (current == index->direct.end()) return false;
+                const unsigned long long before = current->second;
+                const unsigned long long after = DirectoryDirectSize(parent);
+                if (before == after) return true;
+                const long long delta = static_cast<long long>(after) -
+                                        static_cast<long long>(before);
+                if (!AddDirectoryDelta(*index, parent, folder.path, delta)) return false;
+                current->second = after;
+                apply_delta(delta);
+                return true;
+            };
+
             WIN32_FILE_ATTRIBUTE_DATA attributes{};
-            if (GetFileAttributesExW(folder.path.c_str(), GetFileExInfoStandard, &attributes)) {
-                folder.folder_modified =
-                    (static_cast<unsigned long long>(attributes.ftLastWriteTime.dwHighDateTime)
-                     << 32) |
-                    attributes.ftLastWriteTime.dwLowDateTime;
+            const bool exists =
+                GetFileAttributesExW(change.path.c_str(), GetFileExInfoStandard, &attributes) !=
+                FALSE;
+            bool was_directory = false;
+            if (change.action == FILE_ACTION_REMOVED ||
+                change.action == FILE_ACTION_RENAMED_OLD_NAME) {
+                was_directory = index->recursive.find(change.path) != index->recursive.end();
+            } else if (exists) {
+                was_directory =
+                    (attributes.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            } else {
+                fallback();
+                continue;
             }
+
+            bool updated = false;
+            if (was_directory) {
+                if (change.action == FILE_ACTION_ADDED ||
+                    change.action == FILE_ACTION_RENAMED_NEW_NAME) {
+                    if (index->recursive.find(parent) == index->recursive.end()) {
+                        fallback();
+                        continue;
+                    }
+                    index->direct.emplace(change.path, 0);
+                    index->recursive.emplace(change.path, 0);
+                    update_folder_modified();
+                    PutFolderSizeCache(folder.path, folder.size, folder.folder_modified);
+                    cache_updated = true;
+                    updated = true;
+                } else if (change.action == FILE_ACTION_REMOVED ||
+                           change.action == FILE_ACTION_RENAMED_OLD_NAME) {
+                    const auto old = index->recursive.find(change.path);
+                    if (old == index->recursive.end()) {
+                        fallback();
+                        continue;
+                    }
+                    const unsigned long long removed = old->second;
+                    if (!AddDirectoryDelta(*index, parent, folder.path,
+                                           -static_cast<long long>(removed))) {
+                        fallback();
+                        continue;
+                    }
+                    EraseDirectoryIndex(*index, change.path);
+                    apply_delta(-static_cast<long long>(removed));
+                    update_folder_modified();
+                    PutFolderSizeCache(folder.path, folder.size, folder.folder_modified);
+                    cache_updated = true;
+                    updated = true;
+                } else {
+                    fallback();
+                    continue;
+                }
+            } else {
+                if (!update_direct()) {
+                    fallback();
+                    continue;
+                }
+                update_folder_modified();
+                PutFolderSizeCache(folder.path, folder.size, folder.folder_modified);
+                cache_updated = true;
+                updated = true;
+            }
+
+            if (!updated) continue;
             changed_tabs[static_cast<size_t>(tab_index)] = true;
             any_changed = true;
-            nested_refresh = true;
             continue;
         }
 
@@ -2322,12 +2504,14 @@ void GroupWindow::ApplyFileChanges(const std::vector<FileChange>& changes) {
             item.folder_modified = is_folder ? modified : 0;
             if (is_folder) {
                 item.size = 0;
+                item.size_index.reset();
                 item.size_loaded = false;
                 item.size_pending = false;
                 ++item.size_generation;
                 tab.total_size -= std::min(tab.total_size, old_size);
             } else {
                 item.size = file_size;
+                item.size_index.reset();
                 item.size_loaded = true;
                 item.size_pending = false;
                 if (was_folder) {
@@ -2370,11 +2554,12 @@ void GroupWindow::ApplyFileChanges(const std::vector<FileChange>& changes) {
         if (tabs_[i].items.size() <= 2048) RebuildOrder(tabs_[i]);
     }
     if (nested_refresh) {
-        // Coalesce bursts of nested changes into one folder scan.
+        // Coalesce bursts of uncacheable nested changes into one folder scan.
         SetTimer(hwnd_, kFolderSizeRefreshTimer, 400, nullptr);
     } else {
         RequestFolderSizes();
     }
+    if (cache_updated) SaveFolderSizeCache();
     needs_save_ = true;
     app_.NotifyFilesMoved();
     Render();
@@ -4103,6 +4288,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
                     if (!item.is_folder) continue;
                     tab.total_size -= std::min(tab.total_size, item.size);
                     item.size = 0;
+                    item.size_index.reset();
                     item.size_loaded = false;
                     item.size_pending = false;
                     ++item.size_generation;
@@ -4131,6 +4317,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
                     continue;
                 }
                 item.size = result->size;
+                item.size_index = result->index;
                 item.size_loaded = true;
                 item.size_pending = false;
                 PutFolderSizeCache(item.path, result->size, result->modified);
