@@ -1,6 +1,6 @@
 ; Desktop Secretary installer (Inno Setup 6)
 #define AppName "Desktop Secretary"
-#define AppVersion "0.4.9"
+#define AppVersion "0.5.0"
 #define AppPublisher "Todd Riggins"
 #define AppURL "https://github.com/ToddRiggins/desktop-secretary"
 #define AppExeName "DesktopSecretary.exe"
