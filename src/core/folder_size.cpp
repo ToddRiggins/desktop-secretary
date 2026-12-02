@@ -2,8 +2,6 @@
 
 #include <windows.h>
 
-#include "core/mft_size.h"
-
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
@@ -78,7 +76,6 @@ void ScanDirectory(const std::wstring& directory,
 
 unsigned long long FolderSizeRecursive(const std::wstring& root) {
     if (root.empty()) return 0;
-    if (const std::optional<unsigned long long> size = MftFolderSize(root)) return *size;
 
     std::atomic<unsigned long long> total{0};
     std::deque<std::wstring> pending;
