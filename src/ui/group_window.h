@@ -1,6 +1,7 @@
 #pragma once
 
 #include <windows.h>
+#include <shlobj.h>
 #include <d2d1.h>
 #include <dwrite.h>
 #include <wrl/client.h>
@@ -117,6 +118,7 @@ private:
     void RevealItem(int index) const;
     void ShowMenu(POINT screen);
     void ShowTabMenu(POINT screen, int index);
+    void ShowItemShellMenu(int index, POINT screen);
     void AddTab();
     void RenameTab(int index);
     void CloseTab(int index);
@@ -228,4 +230,5 @@ private:
     bool item_drag_armed_ = false;
     int pending_operations_ = 0;
     std::vector<MoveJournalEntry> move_journal_;
+    Microsoft::WRL::ComPtr<IContextMenu2> shell_menu2_;
 };

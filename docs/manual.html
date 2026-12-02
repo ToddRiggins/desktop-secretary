@@ -109,7 +109,7 @@
     <p class="sub">A native Windows organizer built from small, translucent group windows.
       Drop real files into a tab, drag them back out, and let the desktop stay clean.</p>
     <div class="chips">
-      <span class="chip"><strong>Version</strong> 0.4.5</span>
+      <span class="chip"><strong>Version</strong> 0.4.6</span>
       <span class="chip"><strong>Windows</strong> 10 / 11 x64</span>
       <span class="chip"><strong>Rendering</strong> Direct2D + DirectWrite</span>
       <span class="chip"><strong>License</strong> MIT</span>
@@ -126,7 +126,7 @@
        alt="Desktop Secretary group with colored Work and Games tabs, real folder/file icons, and a status bar">
 
   <h2>Install</h2>
-  <p>Download <code>DesktopSecretary-Setup-0.4.5.exe</code> from the repository's
+  <p>Download <code>DesktopSecretary-Setup-0.4.6.exe</code> from the repository's
     Releases page and run it. The installer is per-user and does not require
     administrator rights.</p>
   <p>It installs to <code>%LOCALAPPDATA%\Programs\Desktop Secretary</code>, adds a Start
@@ -193,18 +193,34 @@
   </table>
 
   <h2>Right-click menus</h2>
-  <p>Right-click a group card, a tab, or the tray icon. Item actions use the item under
-    the pointer; if you right-click empty card space those item actions are greyed out.
-    Tab actions apply to the tab under the pointer. Group actions apply to the active tab
-    or the whole group.</p>
+  <p>Right-click a file or folder for the standard Windows menu, an empty part of a group
+    card for Desktop Secretary's group menu, a tab for the tab menu, or the tray icon for
+    the app menu. Tab actions apply to the tab under the pointer; group and app actions
+    apply to the current group or the whole app.</p>
 
-  <h3>Group and item menu</h3>
+  <h3>Windows file and folder menu</h3>
+  <p>Right-click any file or folder inside a group. Desktop Secretary passes the item to
+    Windows, so the menu is the same one Explorer would show, including entries supplied
+    by installed applications.</p>
   <table>
     <tr><th>Selection</th><th>What it does</th><th>How to use it</th></tr>
-    <tr><td>Open</td><td>Opens the selected file or folder with its default Windows application.</td><td>Right-click an item → <em>Open</em>, or double-click the item.</td></tr>
-    <tr><td>Copy path</td><td>Copies the item's full Windows path to the clipboard.</td><td>Right-click the item → <em>Copy path</em>, then paste into Explorer, a terminal, or another app.</td></tr>
-    <tr><td>Show in Explorer</td><td>Opens File Explorer with the selected item highlighted.</td><td>Right-click the item → <em>Show in Explorer</em>.</td></tr>
-    <tr><td>Move to Desktop</td><td>Moves a managed item out of the tab folder and onto the Desktop. If a file with the same name exists, Windows-style numeric suffixes are used.</td><td>Right-click the item → <em>Move to Desktop</em>. The item leaves the tab and appears on the Desktop.</td></tr>
+    <tr><td>Open</td><td>Opens the file or folder with its default application.</td><td>Right-click the item → <em>Open</em>, or double-click it.</td></tr>
+    <tr><td>Open with</td><td>Lets you choose another installed application.</td><td>Right-click the item → <em>Open with</em> → choose an app.</td></tr>
+    <tr><td>Edit / Print</td><td>Uses Windows-registered editing or printing actions when the file type supports them.</td><td>Choose the action from the item's Windows menu. These entries appear only when Windows has a registered handler.</td></tr>
+    <tr><td>Give access to / Share</td><td>Opens Windows sharing or access controls for the selected item.</td><td>Choose the entry from the Windows menu and follow the Windows dialog.</td></tr>
+    <tr><td>Copy as path</td><td>Copies the item's full path to the clipboard.</td><td>Right-click the item → <em>Copy as path</em>, then paste into Explorer or another app.</td></tr>
+    <tr><td>Send to</td><td>Sends the item to a Windows destination such as a drive, compressed folder, or mail recipient.</td><td>Right-click the item → <em>Send to</em> → choose a destination.</td></tr>
+    <tr><td>Cut / Copy</td><td>Places the item on the Windows clipboard for moving (Cut) or duplicating (Copy).</td><td>Choose the action, go to the destination in Explorer, then paste.</td></tr>
+    <tr><td>Create shortcut</td><td>Creates a Windows shortcut alongside the item.</td><td>Right-click the item → <em>Create shortcut</em>. The new shortcut appears in the tab.</td></tr>
+    <tr><td>Delete</td><td>Deletes the file or folder through the normal Windows confirmation/recycle-bin behavior.</td><td>Right-click the item → <em>Delete</em> and confirm. The tab watcher removes the item when Windows completes the delete.</td></tr>
+    <tr><td>Properties</td><td>Shows the standard Windows information, security, and detail pages.</td><td>Right-click the item → <em>Properties</em>.</td></tr>
+    <tr><td>Application actions</td><td>Entries such as archiver, antivirus, editor, or “Restore previous versions” commands are supplied by installed programs.</td><td>The list changes with the file type and installed software. Choose the action you want; Windows handles it.</td></tr>
+  </table>
+  <div class="note">The exact Windows menu depends on the selected file type and installed applications. Desktop Secretary adds no entries to it. To move an item back to the Desktop, drag it out of the group; the Windows menu remains the normal Explorer menu.</div>
+
+  <h3>Group menu (empty card area)</h3>
+  <table>
+    <tr><th>Selection</th><th>What it does</th><th>How to use it</th></tr>
     <tr><td>Sort by</td><td>Changes the display order of items in the current tab: Name, Name descending, Modified, Type, or Size.</td><td>Right-click the card → <em>Sort by</em> → choose one of the five orders. The choice is saved with the tab.</td></tr>
     <tr><td>Filter…</td><td>Shows only items whose names contain the text you type; matching ignores case.</td><td>Right-click the card → <em>Filter…</em>, enter text, and press Enter. Clear it with <em>Clear filter</em>.</td></tr>
     <tr><td>Clear filter</td><td>Removes the current tab's filter and shows all items again.</td><td>Right-click the card → <em>Clear filter</em>. Available only when a filter is active.</td></tr>
@@ -318,7 +334,7 @@ build\Release\DesktopSecretary.exe</pre>
   </ul>
 
   <div class="footer">
-    Desktop Secretary 0.4.5 · MIT License · Built with Win32, Direct2D, and DirectWrite.
+    Desktop Secretary 0.4.6 · MIT License · Built with Win32, Direct2D, and DirectWrite.
   </div>
 </div>
 </body>

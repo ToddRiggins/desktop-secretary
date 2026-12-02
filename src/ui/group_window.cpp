@@ -2489,24 +2489,75 @@ bool GroupWindow::PresentTarget() {
     return true;
 }
 
-void GroupWindow::ShowMenu(POINT screen) {
-    POINT client = screen;
-    ScreenToClient(hwnd_, &client);
-    const float scale = TotalScale();
-    const int hit = HitItem(static_cast<int>(std::lround(static_cast<double>(client.x) / scale)),
-                            static_cast<int>(std::lround(static_cast<double>(client.y) / scale)));
-    if (hit >= 0) {
-        if (!IsSelectedPath(Items()[hit].path)) SelectOnly(hit);
-        selected_ = hit;
-        Render();
+void GroupWindow::ShowItemShellMenu(int index, POINT screen) {
+    if (index < 0 || index >= static_cast<int>(Items().size())) return;
+    const std::wstring& path = Items()[index].path;
+    if (path.empty() || GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        ShowMenu(screen);
+        return;
     }
 
-    const UINT item_flags = MF_STRING | (hit >= 0 ? MF_ENABLED : MF_GRAYED);
+    PIDLIST_ABSOLUTE pidl = nullptr;
+    if (FAILED(SHParseDisplayName(path.c_str(), nullptr, &pidl, 0, nullptr))) {
+        ShowMenu(screen);
+        return;
+    }
+
+    Microsoft::WRL::ComPtr<IShellFolder> parent;
+    PCUITEMID_CHILD child = nullptr;
+    if (FAILED(SHBindToParent(pidl, IID_PPV_ARGS(parent.GetAddressOf()), &child)) ||
+        !child) {
+        CoTaskMemFree(pidl);
+        ShowMenu(screen);
+        return;
+    }
+
+    Microsoft::WRL::ComPtr<IContextMenu> context;
+    if (FAILED(parent->GetUIObjectOf(hwnd_, 1, &child, IID_IContextMenu, nullptr,
+                                     reinterpret_cast<void**>(context.GetAddressOf())))) {
+        CoTaskMemFree(pidl);
+        ShowMenu(screen);
+        return;
+    }
+
+    Microsoft::WRL::ComPtr<IContextMenu2> context2;
+    context.As(&context2);
     HMENU menu = CreatePopupMenu();
-    AppendMenuW(menu, item_flags, kMenuOpen, L"Open");
-    AppendMenuW(menu, item_flags, kMenuCopyPath, L"Copy path");
-    AppendMenuW(menu, item_flags, kMenuReveal, L"Show in Explorer");
-    AppendMenuW(menu, item_flags, kMenuMoveDesktop, L"Move to Desktop");
+    if (!menu) {
+        CoTaskMemFree(pidl);
+        return;
+    }
+
+    const HRESULT queried =
+        context->QueryContextMenu(menu, 0, 1, 0x7FFF, CMF_NORMAL | CMF_EXPLORE);
+    if (FAILED(queried)) {
+        DestroyMenu(menu);
+        CoTaskMemFree(pidl);
+        ShowMenu(screen);
+        return;
+    }
+
+    shell_menu2_ = context2;
+    SetForegroundWindow(hwnd_);
+    const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x,
+                                        screen.y, 0, hwnd_, nullptr);
+    shell_menu2_.Reset();
+    if (command > 0) {
+        CMINVOKECOMMANDINFOEX info{};
+        info.cbSize = sizeof(info);
+        info.fMask = CMIC_MASK_UNICODE;
+        info.hwnd = hwnd_;
+        info.lpVerb = MAKEINTRESOURCEA(command - 1);
+        info.lpVerbW = MAKEINTRESOURCEW(command - 1);
+        info.nShow = SW_SHOWNORMAL;
+        context->InvokeCommand(reinterpret_cast<LPCMINVOKECOMMANDINFO>(&info));
+    }
+    DestroyMenu(menu);
+    CoTaskMemFree(pidl);
+}
+
+void GroupWindow::ShowMenu(POINT screen) {
+    HMENU menu = CreatePopupMenu();
     HMENU sorts = CreatePopupMenu();
     AppendMenuW(sorts, MF_STRING, kMenuSortName, L"Name");
     AppendMenuW(sorts, MF_STRING, kMenuSortNameDescending, L"Name (descending)");
@@ -2585,18 +2636,6 @@ void GroupWindow::ShowMenu(POINT screen) {
     if (app_.HandleGroupsMenuCommand(command)) return;
 
     switch (command) {
-    case kMenuOpen:
-        OpenItem(hit);
-        break;
-    case kMenuCopyPath:
-        CopyItemPath(hit);
-        break;
-    case kMenuReveal:
-        RevealItem(hit);
-        break;
-    case kMenuMoveDesktop:
-        MoveItemToDesktop(hit);
-        break;
     case kMenuSortName:
         SortTab(SortMode::Name);
         break;
@@ -2987,6 +3026,15 @@ LRESULT CALLBACK GroupWindow::Proc(HWND window, UINT message, WPARAM wparam, LPA
 }
 
 LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
+    if (shell_menu2_ &&
+        (message == WM_INITMENUPOPUP || message == WM_DRAWITEM ||
+         message == WM_MEASUREITEM)) {
+        if (SUCCEEDED(shell_menu2_->HandleMenuMsg(message, wparam,
+                                                  reinterpret_cast<LPARAM>(lparam)))) {
+            return TRUE;
+        }
+    }
+
     switch (message) {
     case WM_MEASUREITEM: {
         auto* measure = reinterpret_cast<MEASUREITEMSTRUCT*>(lparam);
@@ -3322,6 +3370,13 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         const int tab = HitTab(x, y);
         if (tab >= 0) {
             ShowTabMenu(screen, tab);
+            return 0;
+        }
+        const int item = HitItem(x, y);
+        if (item >= 0) {
+            if (!IsSelectedPath(Items()[item].path)) SelectOnly(item);
+            Render();
+            ShowItemShellMenu(item, screen);
             return 0;
         }
         ShowMenu(screen);
