@@ -9,6 +9,7 @@
 
 #include "core/app_paths.h"
 #include "core/desktop.h"
+#include "core/folder_cache.h"
 #include "core/log.h"
 #include "core/strings.h"
 #include "core/version.h"
@@ -1200,6 +1201,7 @@ AppState App::BuildState() const {
 
 void App::Save() {
     if (host_) KillTimer(host_, kSaveTimer);
+    SaveFolderSizeCache();
     const AppState state = BuildState();
     if (!SaveState(state)) {
         LogLine(L"state save failed");

@@ -18,6 +18,12 @@ class App;
 class TabWatcher;
 struct Renderer;
 
+struct FileChange {
+    std::wstring tab_folder;
+    std::wstring path;
+    DWORD action = 0;
+};
+
 struct IconBitmap {
     int width = 0;
     int height = 0;
@@ -157,6 +163,7 @@ private:
     void StartWatchers();
     void StopWatchers();
     void SyncTabsFromDisk();
+    void ApplyFileChanges(const std::vector<FileChange>& changes);
     void FilterTab();
     void ClearFilter();
     void SortTab(SortField field);
