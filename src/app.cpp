@@ -34,8 +34,12 @@ constexpr UINT kTrayDocumentation = 5;
 constexpr UINT kTrayAbout = 6;
 constexpr UINT kTrayCheckUpdates = 7;
 constexpr UINT kTrayDiagnostics = 8;
+constexpr UINT kTrayPeek = 9;
+constexpr UINT kTrayQuickHide = 10;
 constexpr UINT kRestoreBackupMessage = WM_APP + 6;
 constexpr UINT kRestoreLayoutMessage = WM_APP + 7;
+constexpr int kPeekHotkey = 1;
+constexpr int kQuickHideHotkey = 2;
 constexpr UINT kFontFirst = 100;
 // Keep the open/closed group ranges disjoint; 300/500 collided once 200
 // groups were open.
@@ -101,6 +105,10 @@ bool PruneEmptyRecoveredGroups(std::vector<GroupState>& groups) {
 App::App(HINSTANCE instance) : instance_(instance) {}
 
 App::~App() {
+    if (host_) {
+        UnregisterHotKey(host_, kPeekHotkey);
+        UnregisterHotKey(host_, kQuickHideHotkey);
+    }
     RemoveTray();
     DestroySnapOverlay();
     for (std::unique_ptr<GroupWindow>& group : groups_) group->Destroy();
@@ -170,7 +178,7 @@ bool App::Init() {
     }
 
     for (GroupState& group : state.groups) {
-        CreateGroup(std::move(group), created_default && groups_.empty());
+        CreateGroup(std::move(group));
     }
 
     if (groups_.empty() && closed_groups_.empty()) {
@@ -182,7 +190,7 @@ bool App::Init() {
         group.active_tab = 0;
         group.x = 120;
         group.y = 120;
-        CreateGroup(std::move(group), true);
+        CreateGroup(std::move(group));
         created_default = true;
     }
 
@@ -232,6 +240,10 @@ bool App::CreateHost() {
     host_ = CreateWindowExW(0, kHostWindowClass, AppDisplayName(), WS_POPUP, 0, 0, 0, 0,
                             nullptr, nullptr, instance_, this);
     if (!host_) host_ = nullptr;
+    if (host_) {
+        RegisterHotKey(host_, kPeekHotkey, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'P');
+        RegisterHotKey(host_, kQuickHideHotkey, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'H');
+    }
     return host_ != nullptr;
 }
 
@@ -269,6 +281,10 @@ void App::ShowTrayMenu() {
     AppendMenuW(menu, MF_STRING, kTrayNewGroup, L"New group");
     AppendMenuW(menu, MF_STRING | (groups_.empty() ? MF_GRAYED : 0), kTrayShowAll,
                 L"Show all groups");
+    AppendMenuW(menu, MF_STRING | (groups_.empty() ? MF_GRAYED : 0), kTrayPeek,
+                L"Peek groups\tCtrl+Alt+P");
+    AppendMenuW(menu, MF_STRING | (groups_.empty() ? MF_GRAYED : 0), kTrayQuickHide,
+                quick_hidden_ ? L"Show groups\tCtrl+Alt+H" : L"Quick-hide groups\tCtrl+Alt+H");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 
     HMENU fonts = CreatePopupMenu();
@@ -303,6 +319,10 @@ void App::ShowTrayMenu() {
         // Opened or focused a group from the Groups submenu.
     } else if (command == kTrayShowAll) {
         ShowAll();
+    } else if (command == kTrayPeek) {
+        TogglePeek();
+    } else if (command == kTrayQuickHide) {
+        ToggleQuickHide();
     } else if (command >= kFontFirst && command < kFontFirst + 4) {
         SetUserScale(kFontScales[command - kFontFirst]);
     } else if (command == kTraySettings) {
@@ -321,19 +341,44 @@ void App::ShowTrayMenu() {
 }
 
 void App::ShowAll() {
-    for (size_t i = 0; i < groups_.size(); ++i) {
-        groups_[i]->Show(i == 0);
-    }
+    SetPeek(false);
+    SetQuickHidden(false);
+    for (const std::unique_ptr<GroupWindow>& group : groups_) group->Show();
 }
 
 void App::ShowGroup(size_t index) {
-    if (index < groups_.size()) groups_[index]->Show(true);
+    if (index >= groups_.size()) return;
+    SetQuickHidden(false);
+    groups_[index]->Show();
+}
+
+void App::SetQuickHidden(bool hidden) {
+    if (quick_hidden_ == hidden) return;
+    if (hidden) SetPeek(false);
+    quick_hidden_ = hidden;
+    for (const std::unique_ptr<GroupWindow>& group : groups_) group->SetQuickHidden(hidden);
+}
+
+void App::SetPeek(bool active) {
+    if (peek_active_ == active) return;
+    peek_active_ = active;
+    for (const std::unique_ptr<GroupWindow>& group : groups_) group->SetPeek(active);
+}
+
+void App::ToggleQuickHide() {
+    if (groups_.empty()) return;
+    SetQuickHidden(!quick_hidden_);
+}
+
+void App::TogglePeek() {
+    if (groups_.empty() || quick_hidden_) return;
+    SetPeek(!peek_active_);
 }
 
 void App::ReopenGroup(size_t index) {
     if (index >= closed_groups_.size()) return;
     GroupState state = closed_groups_[index];
-    if (!CreateGroup(std::move(state), true)) return;
+    if (!CreateGroup(std::move(state))) return;
     closed_groups_.erase(closed_groups_.begin() + static_cast<ptrdiff_t>(index));
     Save();
 }
@@ -428,7 +473,7 @@ bool App::RecoverOrphanedTabs() {
         tab.folder = orphans[i];
         group.tabs.push_back(std::move(tab));
     }
-    if (!CreateGroup(std::move(group), false)) return false;
+    if (!CreateGroup(std::move(group))) return false;
     return true;
 }
 
@@ -503,10 +548,10 @@ bool App::HandleGroupsMenuCommand(UINT command) {
     return false;
 }
 
-GroupWindow* App::CreateGroup(GroupState state, bool activate) {
+GroupWindow* App::CreateGroup(GroupState state) {
     auto group = std::make_unique<GroupWindow>(*this, std::move(state));
     if (!group->Create(instance_)) return nullptr;
-    group->Show(activate);
+    group->Show();
     groups_.push_back(std::move(group));
     return groups_.back().get();
 }
@@ -523,7 +568,7 @@ void App::NewGroup() {
     state.active_tab = 0;
     state.x = work.left + 140 + static_cast<int>(groups_.size()) * 36;
     state.y = work.top + 140 + static_cast<int>(groups_.size()) * 36;
-    if (CreateGroup(std::move(state), true)) Save();
+    if (CreateGroup(std::move(state))) Save();
 }
 
 void App::SetUserScale(float scale) {
@@ -549,7 +594,7 @@ void App::SetSnapGap(int gap) {
     Save();
 }
 
-void App::ApplyState(AppState state, bool activate) {
+void App::ApplyState(AppState state) {
     for (std::unique_ptr<GroupWindow>& group : groups_) group->Destroy();
     groups_.clear();
 
@@ -559,10 +604,8 @@ void App::ApplyState(AppState state, bool activate) {
     closed_groups_ = std::move(state.closed_groups);
     ignored_folders_ = std::move(state.ignored_folders);
 
-    bool first = true;
     for (GroupState& group : state.groups) {
-        CreateGroup(std::move(group), activate && first);
-        first = false;
+        CreateGroup(std::move(group));
     }
     Save();
 }
@@ -592,7 +635,7 @@ void App::RestoreLayoutSnapshot() {
         return;
     }
     SaveStateToFile(path + L".before", BuildState());
-    ApplyState(snapshot, false);
+    ApplyState(snapshot);
     LogLine(L"layout snapshot restored");
 }
 
@@ -609,7 +652,7 @@ void App::RestoreStateBackup() {
         return;
     }
     SaveStateToFile(StateFilePath() + L".before-restore", BuildState());
-    ApplyState(backup, false);
+    ApplyState(backup);
     LogLine(L"automatic state backup restored");
 }
 
@@ -1079,6 +1122,11 @@ LRESULT App::HandleHost(UINT message, WPARAM wparam, LPARAM lparam) {
         default:
             break;
         }
+        return 0;
+
+    case WM_HOTKEY:
+        if (wparam == kPeekHotkey) TogglePeek();
+        else if (wparam == kQuickHideHotkey) ToggleQuickHide();
         return 0;
 
     case WM_TIMER:

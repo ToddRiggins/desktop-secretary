@@ -54,6 +54,8 @@ public:
     float user_scale() const { return user_scale_; }
     bool snap_enabled() const { return snap_enabled_; }
     int snap_gap() const { return snap_gap_; }
+    bool quick_hidden() const { return quick_hidden_; }
+    bool peek_active() const { return peek_active_; }
     void SetSnapGap(int gap);
 
 private:
@@ -68,12 +70,16 @@ private:
     void ShowTrayMenu();
     void ShowAll();
     void ShowGroup(size_t index);
+    void SetQuickHidden(bool hidden);
+    void SetPeek(bool active);
+    void ToggleQuickHide();
+    void TogglePeek();
     void ReopenGroup(size_t index);
     void DeleteClosedGroup(size_t index);
     bool RecoverOrphanedTabs();
-    GroupWindow* CreateGroup(GroupState state, bool activate = false);
+    GroupWindow* CreateGroup(GroupState state);
     AppState BuildState() const;
-    void ApplyState(AppState state, bool activate);
+    void ApplyState(AppState state);
     void Shutdown();
     void CreateSnapOverlay();
     void DestroySnapOverlay();
@@ -92,6 +98,8 @@ private:
     bool tray_added_ = false;
     bool stopping_ = false;
     bool save_failure_reported_ = false;
+    bool quick_hidden_ = false;
+    bool peek_active_ = false;
     struct DragCard {
         HWND hwnd = nullptr;
         RECT card{};

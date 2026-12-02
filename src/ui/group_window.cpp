@@ -866,9 +866,9 @@ bool GroupWindow::Create(HINSTANCE instance) {
     dpi_ = GetDpiForSystem();
     const int width = S(card_w_ + kShadow * 2);
     const int height = S(card_h_ + kShadow * 2);
-    hwnd_ = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW, kGroupClass, title_.c_str(),
-                            WS_POPUP, initial_x_, initial_y_, width, height, nullptr, nullptr,
-                            instance, this);
+    hwnd_ = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                            kGroupClass, title_.c_str(), WS_POPUP, initial_x_, initial_y_,
+                            width, height, nullptr, nullptr, instance, this);
     if (!hwnd_) {
         hwnd_ = nullptr;
         return false;
@@ -889,12 +889,44 @@ bool GroupWindow::Create(HINSTANCE instance) {
     return true;
 }
 
-void GroupWindow::Show(bool activate) {
+void GroupWindow::Show() {
     if (!hwnd_) return;
+    if (app_.quick_hidden()) {
+        ShowWindow(hwnd_, SW_HIDE);
+        return;
+    }
+    peek_mode_ = app_.peek_active();
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
-    SetWindowPos(hwnd_, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    SetWindowPos(hwnd_, peek_mode_ ? HWND_TOPMOST : HWND_BOTTOM, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     EnsureVisible();
-    if (activate) SetForegroundWindow(hwnd_);
+}
+
+void GroupWindow::SetQuickHidden(bool hidden) {
+    if (!hwnd_) return;
+    if (hidden) {
+        ShowWindow(hwnd_, SW_HIDE);
+        return;
+    }
+    peek_mode_ = app_.peek_active();
+    ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+    SetWindowPos(hwnd_, peek_mode_ ? HWND_TOPMOST : HWND_BOTTOM, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    EnsureVisible();
+}
+
+void GroupWindow::SetPeek(bool active) {
+    peek_mode_ = active;
+    if (!hwnd_ || app_.quick_hidden()) return;
+    if (active) {
+        SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    } else {
+        SetWindowPos(hwnd_, HWND_NOTOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        SetWindowPos(hwnd_, HWND_BOTTOM, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
 }
 
 RECT GroupWindow::CardRect() const {
@@ -3250,6 +3282,19 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
     }
 
     switch (message) {
+    case WM_MOUSEACTIVATE:
+        return MA_NOACTIVATE;
+
+    case WM_WINDOWPOSCHANGING: {
+        if (!peek_mode_) {
+            auto* position = reinterpret_cast<WINDOWPOS*>(lparam);
+            if (position && (position->flags & SWP_NOZORDER) == 0) {
+                position->hwndInsertAfter = HWND_BOTTOM;
+            }
+        }
+        break;
+    }
+
     case WM_MEASUREITEM: {
         auto* measure = reinterpret_cast<MEASUREITEMSTRUCT*>(lparam);
         if (measure && measure->CtlType == ODT_MENU) {
@@ -3935,4 +3980,5 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
     default:
         return DefWindowProcW(hwnd_, message, wparam, lparam);
     }
+    return DefWindowProcW(hwnd_, message, wparam, lparam);
 }

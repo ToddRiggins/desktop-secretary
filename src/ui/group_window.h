@@ -30,7 +30,9 @@ public:
     ~GroupWindow() override;
 
     bool Create(HINSTANCE instance);
-    void Show(bool activate = false);
+    void Show();
+    void SetQuickHidden(bool hidden);
+    void SetPeek(bool active);
     void EnsureVisible();
     void Destroy();
     HWND hwnd() const { return hwnd_; }
@@ -188,6 +190,7 @@ private:
     bool needs_save_ = false;
     bool locked_ = false;
     bool rolled_up_ = false;
+    bool peek_mode_ = false;
     int expanded_h_ = 420;
     int initial_active_tab_ = 0;
     int active_tab_ = 0;
