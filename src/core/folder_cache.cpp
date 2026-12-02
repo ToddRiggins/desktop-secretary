@@ -181,6 +181,19 @@ void PutFolderSizeCache(const std::wstring& path, unsigned long long size,
     cache.dirty = true;
 }
 
+void RemoveFolderSizeCache(const std::wstring& path) {
+    if (path.empty()) return;
+    std::lock_guard<std::mutex> lock(Store().mutex);
+    EnsureLoadedLocked();
+    auto& entries = Store().entries;
+    const auto found = std::find_if(entries.begin(), entries.end(), [&](const Entry& entry) {
+        return SamePath(entry.path, path);
+    });
+    if (found == entries.end()) return;
+    entries.erase(found);
+    Store().dirty = true;
+}
+
 void SaveFolderSizeCache() {
     std::lock_guard<std::mutex> lock(Store().mutex);
     Cache& cache = Store();

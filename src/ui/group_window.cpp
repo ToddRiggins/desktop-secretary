@@ -133,6 +133,7 @@ constexpr UINT kUndoCompleteMessage = WM_APP + 23;
 constexpr UINT kFilesChangedMessage = WM_APP + 24;
 constexpr UINT kFolderSizeMessage = WM_APP + 25;
 constexpr UINT kRemoveCompleteMessage = WM_APP + 26;
+constexpr UINT_PTR kFolderSizeRefreshTimer = 1;
 
 struct FolderSizeResult {
     std::wstring path;
@@ -494,12 +495,12 @@ public:
 private:
     void Run() {
         if (directory_ == INVALID_HANDLE_VALUE || !stop_event_ || !overlapped_.hEvent) return;
-        std::vector<BYTE> buffer(64 * 1024);
+        std::vector<BYTE> buffer(256 * 1024);
         while (!stopping_) {
             ResetEvent(overlapped_.hEvent);
             DWORD bytes = 0;
             if (!ReadDirectoryChangesW(directory_, buffer.data(),
-                                       static_cast<DWORD>(buffer.size()), FALSE,
+                                       static_cast<DWORD>(buffer.size()), TRUE,
                                        FILE_NOTIFY_CHANGE_FILE_NAME |
                                            FILE_NOTIFY_CHANGE_DIR_NAME |
                                            FILE_NOTIFY_CHANGE_SIZE |
@@ -2169,6 +2170,7 @@ void GroupWindow::SyncTabsFromDisk() {
                 item.size_loaded = false;
                 item.size_pending = false;
                 ++item.size_generation;
+                RemoveFolderSizeCache(item.path);
                 changed = true;
             }
             item.folder_modified = modified;
@@ -2192,6 +2194,7 @@ void GroupWindow::SyncTabsFromDisk() {
 void GroupWindow::ApplyFileChanges(const std::vector<FileChange>& changes) {
     std::vector<bool> changed_tabs(tabs_.size(), false);
     bool any_changed = false;
+    bool nested_refresh = false;
 
     for (const FileChange& change : changes) {
         const int tab_index = FindTabByFolder(change.tab_folder);
@@ -2200,7 +2203,46 @@ void GroupWindow::ApplyFileChanges(const std::vector<FileChange>& changes) {
 
         const size_t slash = change.path.find_last_of(L"\\/");
         if (slash == std::wstring::npos ||
-            !SamePath(change.path.substr(0, slash), tab.folder)) {
+            !IsPathInsideFolder(change.path, tab.folder)) {
+            continue;
+        }
+
+        const bool direct =
+            SamePath(change.path.substr(0, slash), tab.folder);
+        if (!direct) {
+            int folder_index = -1;
+            size_t longest = 0;
+            for (int i = 0; i < static_cast<int>(tab.items.size()); ++i) {
+                const Item& item = tab.items[i];
+                if (!item.is_folder || !IsPathInsideFolder(change.path, item.path)) {
+                    continue;
+                }
+                if (item.path.size() > longest) {
+                    longest = item.path.size();
+                    folder_index = i;
+                }
+            }
+            if (folder_index < 0) continue;
+
+            Item& folder = tab.items[folder_index];
+            if (folder.size_loaded || folder.size_pending || folder.size != 0) {
+                tab.total_size -= std::min(tab.total_size, folder.size);
+                folder.size = 0;
+                folder.size_loaded = false;
+                folder.size_pending = false;
+                ++folder.size_generation;
+            }
+            RemoveFolderSizeCache(folder.path);
+            WIN32_FILE_ATTRIBUTE_DATA attributes{};
+            if (GetFileAttributesExW(folder.path.c_str(), GetFileExInfoStandard, &attributes)) {
+                folder.folder_modified =
+                    (static_cast<unsigned long long>(attributes.ftLastWriteTime.dwHighDateTime)
+                     << 32) |
+                    attributes.ftLastWriteTime.dwLowDateTime;
+            }
+            changed_tabs[static_cast<size_t>(tab_index)] = true;
+            any_changed = true;
+            nested_refresh = true;
             continue;
         }
 
@@ -2215,6 +2257,7 @@ void GroupWindow::ApplyFileChanges(const std::vector<FileChange>& changes) {
             if (index < 0 || index >= static_cast<int>(tab.items.size())) return;
             Item& item = tab.items[index];
             tab.total_size -= std::min(tab.total_size, item.size);
+            if (item.is_folder) RemoveFolderSizeCache(item.path);
             if (item.d2d_icon) {
                 item.d2d_icon->Release();
                 item.d2d_icon = nullptr;
@@ -2326,7 +2369,12 @@ void GroupWindow::ApplyFileChanges(const std::vector<FileChange>& changes) {
         if (!changed_tabs[i]) continue;
         if (tabs_[i].items.size() <= 2048) RebuildOrder(tabs_[i]);
     }
-    RequestFolderSizes();
+    if (nested_refresh) {
+        // Coalesce bursts of nested changes into one folder scan.
+        SetTimer(hwnd_, kFolderSizeRefreshTimer, 400, nullptr);
+    } else {
+        RequestFolderSizes();
+    }
     needs_save_ = true;
     app_.NotifyFilesMoved();
     Render();
@@ -2859,7 +2907,7 @@ void GroupWindow::Render() {
         }
         bool size_pending = false;
         for (const Item& item : items) {
-            if (item.is_folder && item.size_pending) {
+            if (item.is_folder && (item.size_pending || !item.size_loaded)) {
                 size_pending = true;
                 break;
             }
@@ -4286,6 +4334,14 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         delete result;
         return 0;
     }
+
+    case WM_TIMER:
+        if (wparam == kFolderSizeRefreshTimer) {
+            KillTimer(hwnd_, kFolderSizeRefreshTimer);
+            RequestFolderSizes();
+            return 0;
+        }
+        break;
 
     case WM_ERASEBKGND:
         return 1;

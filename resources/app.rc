@@ -18,12 +18,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Todd Riggins"
             VALUE "FileDescription", "Desktop Secretary"
-            VALUE "FileVersion", "0.6.13"
+            VALUE "FileVersion", "0.6.14"
             VALUE "InternalName", "DesktopSecretary"
             VALUE "LegalCopyright", "Copyright (c) 2026 Todd Riggins"
             VALUE "OriginalFilename", "DesktopSecretary.exe"
             VALUE "ProductName", "Desktop Secretary"
-            VALUE "ProductVersion", "0.6.13"
+            VALUE "ProductVersion", "0.6.14"
         END
     END
     BLOCK "VarFileInfo"

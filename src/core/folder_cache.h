@@ -14,4 +14,5 @@ void LoadFolderSizeCache();
 std::optional<FolderSizeCacheEntry> GetFolderSizeCache(const std::wstring& path);
 void PutFolderSizeCache(const std::wstring& path, unsigned long long size,
                         unsigned long long modified);
+void RemoveFolderSizeCache(const std::wstring& path);
 void SaveFolderSizeCache();
