@@ -113,6 +113,10 @@ void TestStateRoundTrip() {
     Check(parsed.closed_groups[0].active_tab == 0, "closed group active tab clamps");
     Check(parsed.snap_gap == 12, "snap gap survives round-trip");
     Check(!parsed.snap, "snap setting survives round-trip");
+    Check(text.find(L"uia=") == std::wstring::npos,
+          "removed accessibility setting is not serialized");
+    Check(text.find(L"keyboard_nav=") == std::wstring::npos,
+          "removed keyboard setting is not serialized");
 }
 
 void TestBomState() {
@@ -152,23 +156,20 @@ void TestUpdateDecisions() {
     asset.digest = L"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     release.assets.push_back(asset);
 
-    UpdateSelection selection = SelectUpdate({release}, L"2.0.15", L"");
+    UpdateSelection selection = SelectUpdate({release}, L"2.0.15");
     Check(selection.success && selection.available, "installer selected");
     Check(selection.version == L"v2.0.16", "selected version");
 
-    selection = SelectUpdate({release}, L"2.0.15", L"v2.0.16");
-    Check(!selection.available, "skipped version is ignored");
-
     ReleaseCandidate prerelease = release;
     prerelease.prerelease = true;
-    Check(!SelectUpdate({prerelease}, L"2.0.15", L"").available,
+    Check(!SelectUpdate({prerelease}, L"2.0.15").available,
           "prerelease is ignored");
 
     ReleaseAsset no_digest = asset;
     no_digest.digest.clear();
     ReleaseCandidate unsigned_release = release;
     unsigned_release.assets = {no_digest};
-    Check(!SelectUpdate({unsigned_release}, L"2.0.15", L"").available,
+    Check(!SelectUpdate({unsigned_release}, L"2.0.15").available,
           "installer without digest is rejected");
 
     std::wstring hex;

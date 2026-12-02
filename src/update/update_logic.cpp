@@ -81,16 +81,12 @@ bool ParseSha256Digest(const std::wstring& digest, std::wstring& hex) {
 }
 
 UpdateSelection SelectUpdate(const std::vector<ReleaseCandidate>& releases,
-                             const std::wstring& current_version,
-                             const std::wstring& skipped_version) {
+                             const std::wstring& current_version) {
     UpdateSelection result;
     result.success = true;
     for (const ReleaseCandidate& release : releases) {
         if (release.draft || release.prerelease) continue;
         if (!IsNewerVersion(release.version, current_version)) continue;
-        if (!skipped_version.empty() && CompareVersions(release.version, skipped_version) == 0) {
-            continue;
-        }
         for (const ReleaseAsset& asset : release.assets) {
             std::wstring hex;
             if (!IsInstallerAssetName(asset.name) || asset.url.empty() ||

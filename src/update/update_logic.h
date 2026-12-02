@@ -34,5 +34,4 @@ bool IsInstallerAssetName(const std::wstring& name);
 bool ParseSha256Digest(const std::wstring& digest, std::wstring& hex);
 
 UpdateSelection SelectUpdate(const std::vector<ReleaseCandidate>& releases,
-                             const std::wstring& current_version,
-                             const std::wstring& skipped_version);
+                             const std::wstring& current_version);

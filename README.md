@@ -71,7 +71,7 @@ repository.
 | 🪟 **Window behavior** | Ordinary windows, not always-on-top. Other apps cover them normally. |
 | 🔍 **Crisp text** | DirectWrite on a Direct2D surface at physical pixel size, per-monitor DPI aware. |
 | 🌒 **Translucent shell** | Rounded, layered card with an inset canvas and a compact status bar. |
-| 🔄 **Built-in updates** | Automatic startup check (cached for 24 hours) plus manual **Check for updates…**. SHA-256 verification, skip-version, progress/cancel, and stale-installer cleanup. |
+| 🔄 **Built-in updates** | Automatic startup check (cached for 24 hours) plus manual **Check for updates…**. SHA-256 verification, Download/Cancel prompts, progress, and stale-installer cleanup. |
 | 🧰 **Diagnostics** | App log, automatic `state.ini.bak`, state export, layout snapshots, and recovery prompts for unreadable state. |
 | 📁 **Import folders** | Show a tab's folder in Explorer or import an existing folder as a tab without copying its files. |
 | 🔒 **Private by design** | No telemetry, no account, no cloud, and no OneDrive redirection. |

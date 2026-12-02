@@ -40,7 +40,6 @@ struct UpdateCheck {
 
 struct UpdatePreferences {
     long long last_check = 0;
-    std::wstring skipped_version;
 };
 
 std::wstring UpdatePreferencesPath() {
@@ -75,8 +74,6 @@ UpdatePreferences LoadUpdatePreferences() {
         if (!line.empty() && line.back() == L'\r') line.pop_back();
         if (line.rfind(L"last_check=", 0) == 0) {
             prefs.last_check = _wtoi64(line.c_str() + 11);
-        } else if (line.rfind(L"skipped_version=", 0) == 0) {
-            prefs.skipped_version = line.substr(16);
         }
     }
     return prefs;
@@ -86,14 +83,6 @@ void SaveUpdatePreferences(const UpdatePreferences& prefs) {
     const std::wstring path = UpdatePreferencesPath();
     if (path.empty()) return;
     std::string text = "last_check=" + std::to_string(prefs.last_check) + "\r\n";
-    const int length = WideCharToMultiByte(CP_UTF8, 0, prefs.skipped_version.c_str(), -1,
-                                           nullptr, 0, nullptr, nullptr);
-    if (length > 1) {
-        std::string skipped(static_cast<size_t>(length - 1), '\0');
-        WideCharToMultiByte(CP_UTF8, 0, prefs.skipped_version.c_str(), -1, skipped.data(),
-                            length, nullptr, nullptr);
-        text += "skipped_version=" + skipped + "\r\n";
-    }
     HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                               FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) return;
@@ -316,7 +305,7 @@ UpdateCheck QueryLatestRelease(const std::atomic<bool>* cancel = nullptr) {
         pos = next;
     }
 
-    const UpdateSelection selected = SelectUpdate(releases, kAppVersion, L"");
+    const UpdateSelection selected = SelectUpdate(releases, kAppVersion);
     if (selected.available) {
         check.available = true;
         check.version = selected.version;
@@ -359,9 +348,8 @@ int AskDialog(HWND owner, const wchar_t* instruction, const wchar_t* content,
 
 int AskUpdateDialog(HWND owner, const wchar_t* instruction, const wchar_t* content) {
     TASKDIALOG_BUTTON buttons[] = {
-        {IDYES, L"Download now"},
-        {IDNO, L"Skip this version"},
-        {IDCANCEL, L"Later"},
+        {IDYES, L"Download"},
+        {IDCANCEL, L"Cancel"},
     };
     TASKDIALOGCONFIG config{};
     config.cbSize = sizeof(config);
@@ -371,7 +359,7 @@ int AskUpdateDialog(HWND owner, const wchar_t* instruction, const wchar_t* conte
     config.pszMainIcon = TD_INFORMATION_ICON;
     config.pszMainInstruction = instruction;
     config.pszContent = content;
-    config.cButtons = 3;
+    config.cButtons = 2;
     config.pButtons = buttons;
     config.nDefaultButton = IDYES;
 
@@ -379,11 +367,9 @@ int AskUpdateDialog(HWND owner, const wchar_t* instruction, const wchar_t* conte
     if (SUCCEEDED(TaskDialogIndirect(&config, &button, nullptr, nullptr))) {
         return button;
     }
-    const int fallback = MessageBoxW(owner, content, kUpdateTitle,
-                                     MB_YESNOCANCEL | MB_ICONINFORMATION);
-    if (fallback == IDYES) return IDYES;
-    if (fallback == IDNO) return IDNO;
-    return IDCANCEL;
+    return MessageBoxW(owner, content, kUpdateTitle, MB_YESNO | MB_ICONINFORMATION) == IDYES
+               ? IDYES
+               : IDCANCEL;
 }
 
 struct DownloadJob {
@@ -976,14 +962,9 @@ void ShowUpdatePrompt(HWND owner, const UpdateInfo& update) {
     content += kAppVersion;
     content += L".\n\nDownload and install it now?";
 
-    const int choice = AskUpdateDialog(owner, L"A new version is available.", content.c_str());
-    if (choice == IDNO) {
-        UpdatePreferences prefs = LoadUpdatePreferences();
-        prefs.skipped_version = update.version;
-        SaveUpdatePreferences(prefs);
+    if (AskUpdateDialog(owner, L"A new version is available.", content.c_str()) != IDYES) {
         return;
     }
-    if (choice != IDYES) return;
 
     const std::wstring destination = TempInstallerPath(update.version);
     if (destination.empty()) {
@@ -1034,10 +1015,6 @@ void StartAutomaticUpdateCheck(HWND notify_window) {
         prefs.last_check = UnixNow();
         SaveUpdatePreferences(prefs);
         if (!check.available) return;
-        if (!prefs.skipped_version.empty() &&
-            CompareVersions(check.version, prefs.skipped_version) == 0) {
-            return;
-        }
 
         auto* info = new UpdateInfo{check.version, check.url, check.digest};
         if (!PostMessageW(notify_window, kUpdateAvailableMessage, 0,
