@@ -4101,6 +4101,19 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case kFilesChangedMessage: {
         auto* changes = reinterpret_cast<std::vector<FileChange>*>(lparam);
         if (!changes) {
+            // The watcher overflowed; paths were lost, so cached nested totals
+            // cannot be trusted until they are reconciled.
+            for (Tab& tab : tabs_) {
+                for (Item& item : tab.items) {
+                    if (!item.is_folder) continue;
+                    tab.total_size -= std::min(tab.total_size, item.size);
+                    item.size = 0;
+                    item.size_loaded = false;
+                    item.size_pending = false;
+                    ++item.size_generation;
+                    RemoveFolderSizeCache(item.path);
+                }
+            }
             SyncTabsFromDisk();
             return 0;
         }
