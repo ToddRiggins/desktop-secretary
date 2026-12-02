@@ -242,6 +242,23 @@ IconBitmap IconToPixels(HICON icon) {
 }
 
 
+std::wstring FormatByteSize(unsigned long long bytes) {
+    const wchar_t* units[] = {L"B", L"KB", L"MB", L"GB", L"TB"};
+    double value = static_cast<double>(bytes);
+    int unit = 0;
+    while (value >= 1024.0 && unit < 4) {
+        value /= 1024.0;
+        ++unit;
+    }
+    wchar_t buffer[48]{};
+    if (unit == 0) {
+        swprintf_s(buffer, L"%llu B", bytes);
+    } else {
+        swprintf_s(buffer, L"%.1f %s", value, units[unit]);
+    }
+    return buffer;
+}
+
 bool IsLooseDesktopPath(const std::wstring& path) {
     const std::wstring desktop = DesktopFolder();
     if (desktop.empty()) return false;
@@ -1771,23 +1788,28 @@ void GroupWindow::RebuildOrder(Tab& tab) {
 
     std::vector<SortEntry> entries;
     entries.reserve(tab.items.size());
+    tab.total_size = 0;
     for (int i = 0; i < static_cast<int>(tab.items.size()); ++i) {
-        const Item& item = tab.items[i];
+        Item& item = tab.items[i];
+        WIN32_FILE_ATTRIBUTE_DATA data{};
+        item.size = 0;
+        item.is_folder = false;
+        if (GetFileAttributesExW(item.path.c_str(), GetFileExInfoStandard, &data)) {
+            item.is_folder = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            item.size = (static_cast<unsigned long long>(data.nFileSizeHigh) << 32) |
+                        data.nFileSizeLow;
+            tab.total_size += item.size;
+        }
         if (!NameContains(item.name, tab.filter)) continue;
         SortEntry entry;
         entry.index = i;
         entry.name = item.name;
         entry.extension = extension(item.name);
-
-        WIN32_FILE_ATTRIBUTE_DATA data{};
-        if (GetFileAttributesExW(item.path.c_str(), GetFileExInfoStandard, &data)) {
-            entry.folder = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-            entry.modified = data.ftLastWriteTime;
-            entry.created = data.ftCreationTime;
-            entry.accessed = data.ftLastAccessTime;
-            entry.size.LowPart = data.nFileSizeLow;
-            entry.size.HighPart = data.nFileSizeHigh;
-        }
+        entry.folder = item.is_folder;
+        entry.modified = data.ftLastWriteTime;
+        entry.created = data.ftCreationTime;
+        entry.accessed = data.ftLastAccessTime;
+        entry.size.QuadPart = item.size;
         entries.push_back(std::move(entry));
     }
 
@@ -2547,13 +2569,29 @@ void GroupWindow::Render() {
     }
 
     if (muted_brush && renderer_->status_right_format) {
-        wchar_t right_text[80];
+        wchar_t right_text[96];
         if (count > columns_ * rows_) {
             swprintf_s(right_text, L"%d-%d of %d", start + 1, start + shown, count);
         } else {
             swprintf_s(right_text, L"%d item%s", count, count == 1 ? L"" : L"s");
         }
         std::wstring right_string = right_text;
+        if (!selected_paths_.empty()) {
+            int selected_count = 0;
+            unsigned long long selected_size = 0;
+            for (const Item& item : items) {
+                if (IsSelectedPath(item.path)) {
+                    ++selected_count;
+                    selected_size += item.size;
+                }
+            }
+            if (selected_count > 0) {
+                right_string += L" · " + std::to_wstring(selected_count) + L" selected";
+                if (selected_size > 0) right_string += L" · " + FormatByteSize(selected_size);
+            }
+        } else if (ActiveTab().total_size > 0) {
+            right_string += L" · " + FormatByteSize(ActiveTab().total_size);
+        }
         if (!ActiveTab().filter.empty()) {
             right_string += L" · Filter: ";
             right_string += ActiveTab().filter;

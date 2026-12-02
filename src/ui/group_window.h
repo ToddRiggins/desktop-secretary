@@ -66,6 +66,8 @@ private:
         bool icon_requested = false;
         ID2D1Bitmap* d2d_icon = nullptr;
         unsigned long long icon_generation = 0;
+        unsigned long long size = 0;
+        bool is_folder = false;
         Microsoft::WRL::ComPtr<IDWriteTextLayout> text_layout;
         float text_layout_width = 0.0f;
         unsigned long long text_layout_generation = 0;
@@ -81,6 +83,7 @@ private:
         std::vector<int> order;
         SortField sort_field = SortField::Name;
         bool sort_descending = false;
+        unsigned long long total_size = 0;
         bool imported = false;
         uint32_t color = 0;
     };
