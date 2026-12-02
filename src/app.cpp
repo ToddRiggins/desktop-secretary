@@ -2,6 +2,7 @@
 
 #include <commdlg.h>
 #include <commctrl.h>
+#include <shellapi.h>
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
@@ -20,11 +21,60 @@
 
 namespace {
 
-HRESULT CALLBACK AboutHyperlinkCallback(HWND, UINT notification, WPARAM, LPARAM lparam,
-                                        LONG_PTR) {
+struct FindWindowForProcess {
+    DWORD process_id = 0;
+    HWND window = nullptr;
+};
+
+BOOL CALLBACK FindProcessWindow(HWND window, LPARAM parameter) {
+    auto* data = reinterpret_cast<FindWindowForProcess*>(parameter);
+    DWORD process_id = 0;
+    GetWindowThreadProcessId(window, &process_id);
+    if (process_id != data->process_id || !IsWindowVisible(window) ||
+        GetWindowTextLengthW(window) == 0) {
+        return TRUE;
+    }
+    if ((GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0) return TRUE;
+    data->window = window;
+    return FALSE;
+}
+
+void OpenShellTarget(HWND owner, const std::wstring& target) {
+    if (target.empty()) return;
+
+    // The groups are WS_EX_NOACTIVATE and intentionally avoid taking the
+    // foreground. Grant the launched browser permission to come forward.
+    AllowSetForegroundWindow(ASFW_ANY);
+
+    SHELLEXECUTEINFOW info{};
+    info.cbSize = sizeof(info);
+    info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+    info.hwnd = owner;
+    info.lpVerb = L"open";
+    info.lpFile = target.c_str();
+    info.nShow = SW_SHOWNORMAL;
+    if (!ShellExecuteExW(&info)) {
+        ShellExecuteW(owner, L"open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        return;
+    }
+    if (!info.hProcess) return;
+
+    const DWORD process_id = GetProcessId(info.hProcess);
+    AllowSetForegroundWindow(process_id);
+    WaitForInputIdle(info.hProcess, 1500);
+    FindWindowForProcess found{process_id, nullptr};
+    EnumWindows(FindProcessWindow, reinterpret_cast<LPARAM>(&found));
+    if (found.window) {
+        ShowWindow(found.window, SW_RESTORE);
+        SetForegroundWindow(found.window);
+    }
+    CloseHandle(info.hProcess);
+}
+
+HRESULT CALLBACK AboutHyperlinkCallback(HWND owner, UINT notification, WPARAM,
+                                        LPARAM lparam, LONG_PTR) {
     if (notification == TDN_HYPERLINK_CLICKED && lparam) {
-        ShellExecuteW(nullptr, L"open", reinterpret_cast<LPCWSTR>(lparam), nullptr,
-                      nullptr, SW_SHOWNORMAL);
+        OpenShellTarget(owner, reinterpret_cast<LPCWSTR>(lparam));
     }
     return S_OK;
 }
@@ -1160,7 +1210,7 @@ void App::ShowDocumentation(HWND owner) const {
     };
     for (const std::wstring& path : candidates) {
         if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
-            ShellExecuteW(owner, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            OpenShellTarget(owner, path);
             return;
         }
     }
