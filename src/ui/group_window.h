@@ -130,6 +130,7 @@ private:
     void ReleaseIconBitmaps();
 
     void Render();
+    void UpdateFreeSpaceText();
     bool PresentTarget();
     void Layout();
     int HitItem(int x, int y) const;
@@ -210,6 +211,9 @@ private:
     bool rolled_up_ = false;
     bool peek_mode_ = false;
     bool show_status_bar_ = true;
+    std::wstring status_free_space_;
+    std::wstring status_free_space_folder_;
+    unsigned long long status_free_space_updated_ = 0;
     int expanded_h_ = 420;
     int initial_active_tab_ = 0;
     int active_tab_ = 0;

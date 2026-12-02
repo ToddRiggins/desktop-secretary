@@ -642,6 +642,7 @@ struct Renderer {
     Microsoft::WRL::ComPtr<IDWriteTextFormat> item_format;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> tab_format;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> empty_format;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> status_left_format;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> status_right_format;
     Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> card_fill;
     std::unordered_map<uint32_t, Microsoft::WRL::ComPtr<ID2D1SolidColorBrush>> brushes;
@@ -720,6 +721,13 @@ struct Renderer {
                 empty_format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             }
         }
+        if (!status_left_format) {
+            status_left_format = make_format(10.5f, DWRITE_FONT_WEIGHT_NORMAL);
+            if (status_left_format) {
+                status_left_format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                status_left_format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            }
+        }
         if (!status_right_format) {
             status_right_format = make_format(10.5f, DWRITE_FONT_WEIGHT_NORMAL);
             if (status_right_format) {
@@ -728,7 +736,8 @@ struct Renderer {
             }
         }
 
-        return item_format && tab_format && empty_format && status_right_format;
+        return item_format && tab_format && empty_format && status_left_format &&
+               status_right_format;
     }
 
     void ReleaseTarget() {
@@ -2637,8 +2646,38 @@ void GroupWindow::ReleaseTarget() {
     renderer_->ReleaseTarget();
 }
 
+void GroupWindow::UpdateFreeSpaceText() {
+    if (!show_status_bar_ || tabs_.empty()) {
+        status_free_space_.clear();
+        status_free_space_folder_.clear();
+        return;
+    }
+    const std::wstring& folder = ActiveTab().folder;
+    const ULONGLONG now = GetTickCount64();
+    if (!folder.empty() && SamePath(folder, status_free_space_folder_) &&
+        now < status_free_space_updated_) {
+        return;
+    }
+    status_free_space_folder_ = folder;
+    status_free_space_updated_ = now + 5000;
+    status_free_space_.clear();
+    if (folder.empty()) return;
+
+    ULARGE_INTEGER free_bytes{};
+    ULARGE_INTEGER total_bytes{};
+    ULARGE_INTEGER total_free{};
+    if (!GetDiskFreeSpaceExW(folder.c_str(), &free_bytes, &total_bytes, &total_free)) {
+        return;
+    }
+    std::wstring prefix;
+    if (folder.size() >= 2 && folder[1] == L':') prefix = folder.substr(0, 2) + L" ";
+    status_free_space_ = prefix + FormatByteSize(free_bytes.QuadPart) + L" free";
+}
+
 void GroupWindow::Render() {
     if (!hwnd_) return;
+
+    UpdateFreeSpaceText();
 
     const int width = S(card_w_ + kShadow * 2);
     const int height = S(card_h_ + kShadow * 2);
@@ -3064,25 +3103,58 @@ void GroupWindow::Render() {
                          status_edge.Get(), 1.0f);
     }
 
+    if (muted_brush && renderer_->status_left_format && !status_free_space_.empty()) {
+        target->DrawText(
+            status_free_space_.c_str(), static_cast<UINT32>(status_free_space_.size()),
+            renderer_->status_left_format.Get(),
+            D2D1::RectF(card.left + 18, card.bottom - kStatusH,
+                        card.left + 184, card.bottom),
+            muted_brush.Get());
+    }
+
     if (muted_brush && renderer_->status_right_format) {
-        wchar_t right_text[96];
-        if (count > columns_ * rows_) {
-            swprintf_s(right_text, L"%d-%d of %d", start + 1, start + shown, count);
-        } else {
-            swprintf_s(right_text, L"%d item%s", count, count == 1 ? L"" : L"s");
+        int file_count = 0;
+        int folder_count = 0;
+        for (int index : ActiveTab().order) {
+            if (index < 0 || index >= static_cast<int>(items.size())) continue;
+            if (items[index].is_folder) {
+                ++folder_count;
+            } else {
+                ++file_count;
+            }
         }
-        std::wstring right_string = right_text;
+        const auto count_label = [](int value, const wchar_t* singular,
+                                    const wchar_t* plural) {
+            return std::to_wstring(value) + L" " + (value == 1 ? singular : plural);
+        };
+        std::wstring right_string;
+        if (count > columns_ * rows_) {
+            right_string = std::to_wstring(start + 1) + L"-" +
+                           std::to_wstring(start + shown) + L" of " +
+                           std::to_wstring(count) + L" · ";
+        }
+        right_string += count_label(file_count, L"file", L"files") + L" · " +
+                        count_label(folder_count, L"folder", L"folders");
         if (!selected_paths_.empty()) {
             int selected_count = 0;
+            int selected_files = 0;
+            int selected_folders = 0;
             unsigned long long selected_size = 0;
             for (const Item& item : items) {
-                if (IsSelectedPath(item.path)) {
-                    ++selected_count;
-                    selected_size += item.size;
+                if (!IsSelectedPath(item.path)) continue;
+                ++selected_count;
+                if (item.is_folder) {
+                    ++selected_folders;
+                } else {
+                    ++selected_files;
                 }
+                selected_size += item.size;
             }
             if (selected_count > 0) {
                 right_string += L" · " + std::to_wstring(selected_count) + L" selected";
+                right_string += L" · " + count_label(selected_files, L"file", L"files");
+                right_string += L" · " +
+                                count_label(selected_folders, L"folder", L"folders");
                 if (selected_size > 0) right_string += L" · " + FormatByteSize(selected_size);
             }
         } else if (ActiveTab().total_size > 0) {
@@ -3104,7 +3176,8 @@ void GroupWindow::Render() {
         target->DrawText(
             right_string.c_str(), static_cast<UINT32>(right_string.size()),
             renderer_->status_right_format.Get(),
-            D2D1::RectF(card.left + 18, card.bottom - kStatusH, card.right - 18, card.bottom),
+            D2D1::RectF(card.left + 188, card.bottom - kStatusH, card.right - 18,
+                        card.bottom),
             muted_brush.Get());
     }
 
@@ -3830,8 +3903,11 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_WINDOWPOSCHANGING: {
         if (!peek_mode_) {
             auto* position = reinterpret_cast<WINDOWPOS*>(lparam);
-            if (position && (position->flags & SWP_NOZORDER) == 0) {
+            if (position) {
+                // Keep the widget layer below normal application windows even
+                // when the caller passed SWP_NOZORDER (move/resize paths do).
                 position->hwndInsertAfter = HWND_BOTTOM;
+                position->flags &= ~SWP_NOZORDER;
             }
         }
         break;
