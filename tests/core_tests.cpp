@@ -70,6 +70,8 @@ void TestStateRoundTrip() {
     open.paths = {L"C:\\work\\a.txt", L"C:\\work\\b.txt"};
     open.imported = true;
     open.color = 0x457B9D;
+    open.sort_field = 4;
+    open.sort_descending = true;
     group.tabs.push_back(open);
 
     TabState black;
@@ -94,7 +96,7 @@ void TestStateRoundTrip() {
     state.closed_groups.push_back(hidden);
 
     const std::wstring text = SerializeStateText(state);
-    Check(text.rfind(L"v5", 0) == 0, "state serializes as v5");
+    Check(text.rfind(L"v6", 0) == 0, "state serializes as v6");
     const AppState parsed = ParseStateText(text);
     Check(parsed.groups.size() == 1, "group survives round-trip");
     Check(parsed.groups[0].locked, "lock survives round-trip");
@@ -102,6 +104,8 @@ void TestStateRoundTrip() {
     Check(parsed.groups[0].tabs.size() == 2, "tabs survive round-trip");
     Check(parsed.groups[0].tabs[0].imported, "imported flag survives round-trip");
     Check(parsed.groups[0].tabs[0].color == 0x457B9D, "tab color survives round-trip");
+    Check(parsed.groups[0].tabs[0].sort_field == 4, "sort field survives round-trip");
+    Check(parsed.groups[0].tabs[0].sort_descending, "sort direction survives round-trip");
     Check(parsed.groups[0].tabs[1].color == 0x01000000, "custom black survives round-trip");
     Check(parsed.groups[0].tabs[0].paths.size() == 2, "paths survive round-trip");
     Check(parsed.groups[0].closed_tabs.size() == 1, "archived tab survives round-trip");

@@ -46,10 +46,11 @@ public:
     void PruneMissingItems();
 
 private:
-    enum class SortMode {
+    enum class SortField {
         Name,
-        NameDescending,
         Modified,
+        Created,
+        Accessed,
         Type,
         Size,
     };
@@ -75,7 +76,8 @@ private:
         int start_row = 0;
         std::wstring filter;
         std::vector<int> order;
-        SortMode sort_mode = SortMode::Name;
+        SortField sort_field = SortField::Name;
+        bool sort_descending = false;
         bool imported = false;
         uint32_t color = 0;
     };
@@ -143,7 +145,8 @@ private:
     void SyncTabsFromDisk();
     void FilterTab();
     void ClearFilter();
-    void SortTab(SortMode mode);
+    void SortTab(SortField field);
+    void SetSortDirection(bool descending);
     bool IsSelectedPath(const std::wstring& path) const;
     void ClearSelection();
     void SelectOnly(int index);

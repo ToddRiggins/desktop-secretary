@@ -115,7 +115,8 @@ AppState ParseStateText(const std::wstring& input_text) {
 
     const bool has_tab_lines = normalized.find(L"\ntab\t") != std::wstring::npos ||
                                normalized.find(L"\nclosed_tab\t") != std::wstring::npos;
-    const bool version5 = normalized.rfind(L"v5", 0) == 0;
+    const bool version6 = normalized.rfind(L"v6", 0) == 0;
+    const bool version5 = version6 || normalized.rfind(L"v5", 0) == 0;
     const bool version4 = version5 || normalized.rfind(L"v4", 0) == 0;
     const bool version3 = version4 || normalized.rfind(L"v3", 0) == 0;
     GroupState* current = nullptr;
@@ -128,7 +129,7 @@ AppState ParseStateText(const std::wstring& input_text) {
         start = end + 1;
         TrimLine(line);
         if (line.empty() || line == L"v1" || line == L"v2" || line == L"v3" ||
-            line == L"v4" || line == L"v5") {
+            line == L"v4" || line == L"v5" || line == L"v6") {
             continue;
         }
 
@@ -221,6 +222,13 @@ AppState ParseStateText(const std::wstring& input_text) {
                 }
                 path_start = 5;
             }
+            if (version6) {
+                if (fields.size() >= 7) {
+                    tab.sort_field = std::clamp(_wtoi(fields[5].c_str()), 0, 5);
+                    tab.sort_descending = _wtoi(fields[6].c_str()) != 0;
+                }
+                path_start = 7;
+            }
             for (size_t i = path_start; i < fields.size(); ++i) {
                 if (!fields[i].empty()) tab.paths.push_back(fields[i]);
             }
@@ -272,7 +280,7 @@ std::wstring SerializeStateText(const AppState& state) {
 
     std::wstring text;
     text.reserve(reserve);
-    text = L"v5\r\n";
+    text = L"v6\r\n";
     wchar_t line[64];
     swprintf_s(line, L"scale=%.2f\r\n", std::clamp(state.scale, 0.8f, 1.5f));
     text += line;
@@ -297,6 +305,10 @@ std::wstring SerializeStateText(const AppState& state) {
         wchar_t color[12];
         swprintf_s(color, L"%08x", tab.color);
         text += color;
+        text += L"\t";
+        text += std::to_wstring(std::clamp(tab.sort_field, 0, 5));
+        text += L"\t";
+        text += tab.sort_descending ? L"1" : L"0";
         for (const std::wstring& item : tab.paths) {
             text += L"\t";
             text += item;

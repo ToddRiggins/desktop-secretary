@@ -73,10 +73,13 @@ constexpr UINT kMenuCheckUpdates = 13;
 constexpr UINT kMenuUndo = 14;
 constexpr UINT kMenuRevealLast = 15;
 constexpr UINT kMenuSortName = 16;
-constexpr UINT kMenuSortNameDescending = 17;
 constexpr UINT kMenuSortModified = 18;
 constexpr UINT kMenuSortType = 19;
 constexpr UINT kMenuSortSize = 20;
+constexpr UINT kMenuSortCreated = 30;
+constexpr UINT kMenuSortAccessed = 31;
+constexpr UINT kMenuSortAscending = 32;
+constexpr UINT kMenuSortDescending = 33;
 constexpr UINT kMenuFilter = 21;
 constexpr UINT kMenuClearFilter = 22;
 constexpr UINT kMenuLockGroup = 23;
@@ -905,6 +908,8 @@ void GroupWindow::Capture(GroupState& state) const {
         tab_state.folder = tab.folder;
         tab_state.imported = tab.imported;
         tab_state.color = tab.color;
+        tab_state.sort_field = static_cast<int>(tab.sort_field);
+        tab_state.sort_descending = tab.sort_descending;
         tab_state.paths.reserve(tab.items.size());
         for (const Item& item : tab.items) tab_state.paths.push_back(item.path);
         state.tabs.push_back(std::move(tab_state));
@@ -976,6 +981,8 @@ void GroupWindow::LoadItems() {
         tab.folder = pending.folder;
         tab.imported = pending.imported;
         tab.color = pending.color;
+        tab.sort_field = static_cast<SortField>(std::clamp(pending.sort_field, 0, 5));
+        tab.sort_descending = pending.sort_descending;
         if (!tab.folder.empty() && !IsPathInsideFolder(tab.folder, GroupsRoot())) {
             if (!tab.imported || !IsDirectory(tab.folder)) {
                 tab.folder = CreateTabFolder();
@@ -1287,11 +1294,22 @@ void GroupWindow::ClearFilter() {
     Render();
 }
 
-void GroupWindow::SortTab(SortMode mode) {
-    ActiveTab().sort_mode = mode;
+void GroupWindow::SortTab(SortField field) {
+    ActiveTab().sort_field = field;
     ClearSelection();
     RebuildOrder(ActiveTab());
     ActiveTab().start_row = 0;
+    app_.Save();
+    Render();
+}
+
+void GroupWindow::SetSortDirection(bool descending) {
+    if (ActiveTab().sort_descending == descending) return;
+    ActiveTab().sort_descending = descending;
+    ClearSelection();
+    RebuildOrder(ActiveTab());
+    ActiveTab().start_row = 0;
+    app_.Save();
     Render();
 }
 
@@ -1654,72 +1672,100 @@ int CompareNames(const std::wstring& a, const std::wstring& b) {
 }  // namespace
 
 void GroupWindow::RebuildOrder(Tab& tab) {
-    tab.order.clear();
-    tab.order.reserve(tab.items.size());
-    for (int i = 0; i < static_cast<int>(tab.items.size()); ++i) {
-        if (NameContains(tab.items[i].name, tab.filter)) tab.order.push_back(i);
-    }
+    struct SortEntry {
+        int index = 0;
+        bool folder = false;
+        std::wstring name;
+        std::wstring extension;
+        FILETIME modified{};
+        FILETIME created{};
+        FILETIME accessed{};
+        ULARGE_INTEGER size{};
+    };
 
     const auto extension = [](const std::wstring& name) {
         const size_t dot = name.find_last_of(L'.');
         if (dot == std::wstring::npos || dot == 0) return std::wstring();
         return name.substr(dot + 1);
     };
-    const auto modified = [](const Item& item, FILETIME& time) {
+
+    std::vector<SortEntry> entries;
+    entries.reserve(tab.items.size());
+    for (int i = 0; i < static_cast<int>(tab.items.size()); ++i) {
+        const Item& item = tab.items[i];
+        if (!NameContains(item.name, tab.filter)) continue;
+        SortEntry entry;
+        entry.index = i;
+        entry.name = item.name;
+        entry.extension = extension(item.name);
+
         WIN32_FILE_ATTRIBUTE_DATA data{};
         if (GetFileAttributesExW(item.path.c_str(), GetFileExInfoStandard, &data)) {
-            time = data.ftLastWriteTime;
-        } else {
-            time.dwLowDateTime = 0;
-            time.dwHighDateTime = 0;
+            entry.folder = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            entry.modified = data.ftLastWriteTime;
+            entry.created = data.ftCreationTime;
+            entry.accessed = data.ftLastAccessTime;
+            entry.size.LowPart = data.nFileSizeLow;
+            entry.size.HighPart = data.nFileSizeHigh;
         }
+        entries.push_back(std::move(entry));
+    }
+
+    const auto compare_names = [](const SortEntry& left, const SortEntry& right) {
+        const int result = CompareStringOrdinal(left.name.c_str(), -1, right.name.c_str(), -1,
+                                                TRUE);
+        return result == CSTR_LESS_THAN ? -1 : (result == CSTR_GREATER_THAN ? 1 : 0);
     };
 
-    std::stable_sort(tab.order.begin(), tab.order.end(),
-                     [&](int left_index, int right_index) {
-                         const Item& left = tab.items[left_index];
-                         const Item& right = tab.items[right_index];
-                         switch (tab.sort_mode) {
-                         case SortMode::Name:
-                             return CompareNames(left.name, right.name) < 0;
-                         case SortMode::NameDescending:
-                             return CompareNames(left.name, right.name) > 0;
-                         case SortMode::Modified: {
-                             FILETIME left_time{};
-                             FILETIME right_time{};
-                             modified(left, left_time);
-                             modified(right, right_time);
-                             const int result = CompareFileTime(&left_time, &right_time);
-                             return result == -1 ||
-                                    (result == 0 && CompareNames(left.name, right.name) < 0);
-                         }
-                         case SortMode::Type: {
-                             const int result =
-                                 CompareNames(extension(left.name), extension(right.name));
-                             return result < 0 ||
-                                    (result == 0 && CompareNames(left.name, right.name) < 0);
-                         }
-                         case SortMode::Size: {
-                             WIN32_FILE_ATTRIBUTE_DATA left_data{};
-                             WIN32_FILE_ATTRIBUTE_DATA right_data{};
-                             GetFileAttributesExW(left.path.c_str(), GetFileExInfoStandard,
-                                                  &left_data);
-                             GetFileAttributesExW(right.path.c_str(), GetFileExInfoStandard,
-                                                  &right_data);
-                             const ULARGE_INTEGER left_size{left_data.nFileSizeLow,
-                                                            left_data.nFileSizeHigh};
-                             const ULARGE_INTEGER right_size{right_data.nFileSizeLow,
-                                                             right_data.nFileSizeHigh};
-                             if (left_size.QuadPart != right_size.QuadPart) {
-                                 return left_size.QuadPart < right_size.QuadPart;
-                             }
-                             return CompareNames(left.name, right.name) < 0;
-                         }
-                         }
-                         return false;
-                     });
-}
+    std::stable_sort(entries.begin(), entries.end(),
+                     [&](const SortEntry& left, const SortEntry& right) {
+                         if (left.folder != right.folder) return left.folder;
 
+                         int result = 0;
+                         switch (tab.sort_field) {
+                         case SortField::Name:
+                             result = compare_names(left, right);
+                             break;
+                         case SortField::Modified:
+                             result = CompareFileTime(&left.modified, &right.modified);
+                             if (result == 0) result = compare_names(left, right);
+                             break;
+                         case SortField::Created:
+                             result = CompareFileTime(&left.created, &right.created);
+                             if (result == 0) result = compare_names(left, right);
+                             break;
+                         case SortField::Accessed:
+                             result = CompareFileTime(&left.accessed, &right.accessed);
+                             if (result == 0) result = compare_names(left, right);
+                             break;
+                         case SortField::Type:
+                             result = left.folder ? compare_names(left, right)
+                                                  : CompareStringOrdinal(
+                                                        left.extension.c_str(), -1,
+                                                        right.extension.c_str(), -1, TRUE);
+                             if (result == CSTR_LESS_THAN) result = -1;
+                             if (result == CSTR_GREATER_THAN) result = 1;
+                             if (result == 0) result = compare_names(left, right);
+                             break;
+                         case SortField::Size:
+                             if (left.folder) {
+                                 result = compare_names(left, right);
+                             } else if (left.size.QuadPart != right.size.QuadPart) {
+                                 result = left.size.QuadPart < right.size.QuadPart ? -1 : 1;
+                             } else {
+                                 result = compare_names(left, right);
+                             }
+                             break;
+                         }
+
+                         if (result == 0) return false;
+                         return tab.sort_descending ? result > 0 : result < 0;
+                     });
+
+    tab.order.clear();
+    tab.order.reserve(entries.size());
+    for (const SortEntry& entry : entries) tab.order.push_back(entry.index);
+}
 bool GroupWindow::IsSelectedPath(const std::wstring& path) const {
     for (const std::wstring& selected : selected_paths_) {
         if (SamePath(selected, path)) return true;
@@ -2560,17 +2606,24 @@ void GroupWindow::ShowMenu(POINT screen) {
     HMENU menu = CreatePopupMenu();
     HMENU sorts = CreatePopupMenu();
     AppendMenuW(sorts, MF_STRING, kMenuSortName, L"Name");
-    AppendMenuW(sorts, MF_STRING, kMenuSortNameDescending, L"Name (descending)");
-    AppendMenuW(sorts, MF_STRING, kMenuSortModified, L"Modified");
+    AppendMenuW(sorts, MF_STRING, kMenuSortModified, L"Date modified");
+    AppendMenuW(sorts, MF_STRING, kMenuSortCreated, L"Date created");
+    AppendMenuW(sorts, MF_STRING, kMenuSortAccessed, L"Date accessed");
     AppendMenuW(sorts, MF_STRING, kMenuSortType, L"Type");
     AppendMenuW(sorts, MF_STRING, kMenuSortSize, L"Size");
-    const UINT sort_commands[] = {kMenuSortName, kMenuSortNameDescending,
-                                  kMenuSortModified, kMenuSortType, kMenuSortSize};
-    const int sort_index = static_cast<int>(ActiveTab().sort_mode);
-    if (sort_index >= 0 && sort_index < 5) {
+    AppendMenuW(sorts, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(sorts, MF_STRING, kMenuSortAscending, L"Ascending");
+    AppendMenuW(sorts, MF_STRING, kMenuSortDescending, L"Descending");
+    const UINT sort_commands[] = {kMenuSortName, kMenuSortModified, kMenuSortCreated,
+                                  kMenuSortAccessed, kMenuSortType, kMenuSortSize};
+    const int sort_index = static_cast<int>(ActiveTab().sort_field);
+    if (sort_index >= 0 && sort_index < 6) {
         CheckMenuRadioItem(sorts, sort_commands[sort_index], sort_commands[sort_index],
                            sort_commands[sort_index], MF_BYCOMMAND);
     }
+    CheckMenuRadioItem(sorts, kMenuSortAscending, kMenuSortDescending,
+                       ActiveTab().sort_descending ? kMenuSortDescending : kMenuSortAscending,
+                       MF_BYCOMMAND);
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(sorts), L"Sort by");
     AppendMenuW(menu, MF_STRING, kMenuFilter, L"Filter...");
     AppendMenuW(menu, MF_STRING | (ActiveTab().filter.empty() ? MF_GRAYED : 0),
@@ -2637,19 +2690,28 @@ void GroupWindow::ShowMenu(POINT screen) {
 
     switch (command) {
     case kMenuSortName:
-        SortTab(SortMode::Name);
-        break;
-    case kMenuSortNameDescending:
-        SortTab(SortMode::NameDescending);
+        SortTab(SortField::Name);
         break;
     case kMenuSortModified:
-        SortTab(SortMode::Modified);
+        SortTab(SortField::Modified);
+        break;
+    case kMenuSortCreated:
+        SortTab(SortField::Created);
+        break;
+    case kMenuSortAccessed:
+        SortTab(SortField::Accessed);
         break;
     case kMenuSortType:
-        SortTab(SortMode::Type);
+        SortTab(SortField::Type);
         break;
     case kMenuSortSize:
-        SortTab(SortMode::Size);
+        SortTab(SortField::Size);
+        break;
+    case kMenuSortAscending:
+        SetSortDirection(false);
+        break;
+    case kMenuSortDescending:
+        SetSortDirection(true);
         break;
     case kMenuFilter:
         FilterTab();
@@ -2816,6 +2878,8 @@ void GroupWindow::CloseTab(int index) {
     archived.folder = tabs_[index].folder;
     archived.imported = tabs_[index].imported;
     archived.color = tabs_[index].color;
+    archived.sort_field = static_cast<int>(tabs_[index].sort_field);
+    archived.sort_descending = tabs_[index].sort_descending;
     archived.paths.reserve(tabs_[index].items.size());
     for (const Item& item : tabs_[index].items) archived.paths.push_back(item.path);
     closed_tabs_.push_back(std::move(archived));
@@ -2853,6 +2917,8 @@ void GroupWindow::ReopenClosedTab(int index) {
     tab.folder = saved.folder;
     tab.imported = saved.imported;
     tab.color = saved.color;
+    tab.sort_field = static_cast<SortField>(std::clamp(saved.sort_field, 0, 5));
+    tab.sort_descending = saved.sort_descending;
     if (!tab.folder.empty() && !IsPathInsideFolder(tab.folder, GroupsRoot())) {
         if (!tab.imported || !IsDirectory(tab.folder)) {
             tab.folder = CreateTabFolder();

@@ -10,6 +10,8 @@ struct TabState {
     std::vector<std::wstring> paths;
     bool imported = false;
     uint32_t color = 0;  // 0x00RRGGBB; 0 means default translucent white
+    int sort_field = 0;  // 0 Name, 1 Modified, 2 Created, 3 Accessed, 4 Type, 5 Size
+    bool sort_descending = false;
 };
 
 struct GroupState {
