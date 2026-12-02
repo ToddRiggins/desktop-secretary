@@ -86,7 +86,7 @@ unsigned long long FolderSizeRecursive(const std::wstring& root) {
     bool done = false;
 
     const unsigned int cores = std::thread::hardware_concurrency();
-    const int thread_count = std::clamp(static_cast<int>(cores == 0 ? 4 : cores), 2, 4);
+    const int thread_count = std::clamp(static_cast<int>(cores == 0 ? 8 : cores), 2, 8);
 
     const auto worker = [&] {
         for (;;) {

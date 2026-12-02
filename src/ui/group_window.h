@@ -71,6 +71,7 @@ private:
         bool size_loaded = false;
         bool size_pending = false;
         unsigned long long size_generation = 0;
+        unsigned long long folder_modified = 0;
         Microsoft::WRL::ComPtr<IDWriteTextLayout> text_layout;
         float text_layout_width = 0.0f;
         unsigned long long text_layout_generation = 0;
@@ -153,7 +154,6 @@ private:
     bool UpdateHoverFromCursor();
     void RebuildOrder(Tab& tab);
     void RequestFolderSizes();
-    void InvalidateFolderSizes(Tab& tab);
     void StartWatchers();
     void StopWatchers();
     void SyncTabsFromDisk();

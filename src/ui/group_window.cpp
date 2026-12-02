@@ -1814,17 +1814,23 @@ void GroupWindow::RebuildOrder(Tab& tab) {
                 // fresh item (or an invalidated one) starts at zero.
                 item.size_loaded = was_folder && had_loaded_size;
                 item.size = item.size_loaded ? previous_size : 0;
+                item.folder_modified =
+                    (static_cast<unsigned long long>(data.ftLastWriteTime.dwHighDateTime)
+                     << 32) |
+                    data.ftLastWriteTime.dwLowDateTime;
                 if (!was_folder) item.size_pending = false;
             } else {
                 item.size = (static_cast<unsigned long long>(data.nFileSizeHigh) << 32) |
                             data.nFileSizeLow;
                 item.size_loaded = true;
                 item.size_pending = false;
+                item.folder_modified = 0;
             }
             tab.total_size += item.size;
         } else {
             item.size_loaded = false;
             item.size_pending = false;
+            item.folder_modified = 0;
         }
         if (!NameContains(item.name, tab.filter)) continue;
         SortEntry entry;
@@ -1894,38 +1900,27 @@ void GroupWindow::RebuildOrder(Tab& tab) {
 }
 
 void GroupWindow::RequestFolderSizes() {
-    if (!hwnd_ || !show_status_bar_) return;
+    if (!hwnd_ || !show_status_bar_ || tabs_.empty()) return;
+    // Only the active tab feeds the status bar. Scanning large folders in
+    // inactive tabs just steals I/O from the one the user is looking at.
+    Tab& tab = ActiveTab();
     const HWND target = hwnd_;
-    for (Tab& tab : tabs_) {
-        for (Item& item : tab.items) {
-            if (!item.is_folder || item.size_loaded || item.size_pending) continue;
-            item.size_pending = true;
-            const std::wstring path = item.path;
-            const unsigned long long generation = item.size_generation;
-            if (!app_.PostSizeTask([target, path, generation] {
-                    auto* result =
-                        new FolderSizeResult{path, FolderSizeRecursive(path), generation};
-                    if (!PostMessageW(target, kFolderSizeMessage, 0,
-                                      reinterpret_cast<LPARAM>(result))) {
-                        delete result;
-                    }
-                })) {
-                item.size_pending = false;
-            }
+    for (Item& item : tab.items) {
+        if (!item.is_folder || item.size_loaded || item.size_pending) continue;
+        item.size_pending = true;
+        const std::wstring path = item.path;
+        const unsigned long long generation = item.size_generation;
+        if (!app_.PostSizeTask([target, path, generation] {
+                auto* result =
+                    new FolderSizeResult{path, FolderSizeRecursive(path), generation};
+                if (!PostMessageW(target, kFolderSizeMessage, 0,
+                                  reinterpret_cast<LPARAM>(result))) {
+                    delete result;
+                }
+            })) {
+            item.size_pending = false;
         }
     }
-}
-
-void GroupWindow::InvalidateFolderSizes(Tab& tab) {
-    for (Item& item : tab.items) {
-        if (!item.is_folder) continue;
-        item.size = 0;
-        item.size_loaded = false;
-        item.size_pending = false;
-        ++item.size_generation;
-    }
-    tab.total_size = 0;
-    for (const Item& item : tab.items) tab.total_size += item.size;
 }
 bool GroupWindow::IsSelectedPath(const std::wstring& path) const {
     for (const std::wstring& selected : selected_paths_) {
@@ -2112,8 +2107,30 @@ void GroupWindow::SyncTabsFromDisk() {
             changed = true;
         }
 
+        for (Item& item : tab.items) {
+            if (!item.is_folder) continue;
+            WIN32_FILE_ATTRIBUTE_DATA attributes{};
+            if (!GetFileAttributesExW(item.path.c_str(), GetFileExInfoStandard, &attributes) ||
+                (attributes.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+                continue;
+            }
+            const unsigned long long modified =
+                (static_cast<unsigned long long>(attributes.ftLastWriteTime.dwHighDateTime)
+                 << 32) |
+                attributes.ftLastWriteTime.dwLowDateTime;
+            if (item.folder_modified != 0 && item.folder_modified != modified) {
+                // Only this folder's direct contents changed; do not force a
+                // rescan of every other folder in the tab.
+                item.size = 0;
+                item.size_loaded = false;
+                item.size_pending = false;
+                ++item.size_generation;
+                changed = true;
+            }
+            item.folder_modified = modified;
+        }
+
         if (changed) {
-            InvalidateFolderSizes(tab);
             RebuildOrder(tab);
             needs_save_ = true;
             any_changed = true;
