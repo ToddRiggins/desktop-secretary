@@ -124,6 +124,7 @@ private:
     void ShowTabFolder(int index) const;
     void ImportFolder();
     void SetTabColor(int index, uint32_t color);
+    void ChooseTabColor(int index);
     void DrawTabColorItem(const DRAWITEMSTRUCT& item) const;
     void ToggleLocked();
     void ToggleRolledUp();

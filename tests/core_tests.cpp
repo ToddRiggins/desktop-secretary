@@ -72,6 +72,12 @@ void TestStateRoundTrip() {
     open.color = 0x457B9D;
     group.tabs.push_back(open);
 
+    TabState black;
+    black.title = L"Black";
+    black.folder = L"C:\\black";
+    black.color = 0x01000000;  // custom black, distinct from default
+    group.tabs.push_back(black);
+
     TabState closed_tab;
     closed_tab.title = L"Old work";
     closed_tab.folder = L"C:\\work\\old";
@@ -93,9 +99,10 @@ void TestStateRoundTrip() {
     Check(parsed.groups.size() == 1, "group survives round-trip");
     Check(parsed.groups[0].locked, "lock survives round-trip");
     Check(parsed.groups[0].rolled_up, "roll-up survives round-trip");
-    Check(parsed.groups[0].tabs.size() == 1, "tab survives round-trip");
+    Check(parsed.groups[0].tabs.size() == 2, "tabs survive round-trip");
     Check(parsed.groups[0].tabs[0].imported, "imported flag survives round-trip");
     Check(parsed.groups[0].tabs[0].color == 0x457B9D, "tab color survives round-trip");
+    Check(parsed.groups[0].tabs[1].color == 0x01000000, "custom black survives round-trip");
     Check(parsed.groups[0].tabs[0].paths.size() == 2, "paths survive round-trip");
     Check(parsed.groups[0].closed_tabs.size() == 1, "archived tab survives round-trip");
     Check(parsed.closed_groups.size() == 1, "closed group survives round-trip");

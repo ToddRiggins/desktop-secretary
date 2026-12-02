@@ -217,8 +217,7 @@ AppState ParseStateText(const std::wstring& input_text) {
             }
             if (version5) {
                 if (fields.size() >= 5) {
-                    tab.color = static_cast<uint32_t>(wcstoul(fields[4].c_str(), nullptr, 16)) &
-                                0xFFFFFFu;
+                    tab.color = static_cast<uint32_t>(wcstoul(fields[4].c_str(), nullptr, 16));
                 }
                 path_start = 5;
             }
@@ -295,8 +294,8 @@ std::wstring SerializeStateText(const AppState& state) {
         text += L"\t";
         text += tab.imported ? L"1" : L"0";
         text += L"\t";
-        wchar_t color[8];
-        swprintf_s(color, L"%06x", tab.color & 0xFFFFFFu);
+        wchar_t color[12];
+        swprintf_s(color, L"%08x", tab.color);
         text += color;
         for (const std::wstring& item : tab.paths) {
             text += L"\t";

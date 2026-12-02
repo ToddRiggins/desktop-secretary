@@ -6,13 +6,13 @@
   <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%20%2F%2011-62cdfd?style=flat-square&logo=windows&logoColor=white">
   <img alt="C++20" src="https://img.shields.io/badge/C%2B%2B-20-a78bfa?style=flat-square&logo=cplusplus&logoColor=white">
   <img alt="Direct2D + DirectWrite" src="https://img.shields.io/badge/Direct2D-DirectWrite-62cdfd?style=flat-square">
-  <img alt="Version 0.4.2" src="https://img.shields.io/badge/version-0.4.2-46d39a?style=flat-square">
+  <img alt="Version 0.4.3" src="https://img.shields.io/badge/version-0.4.3-46d39a?style=flat-square">
   <img alt="MIT License" src="https://img.shields.io/badge/license-MIT-f4c76b?style=flat-square">
 </p>
 
 <p align="center">
   <a href="https://github.com/ToddRiggins/desktop-secretary-releases/releases/latest">
-    <img alt="Download Desktop Secretary 0.4.2" src="https://img.shields.io/badge/Download-0.4.2-46d39a?style=for-the-badge">
+    <img alt="Download Desktop Secretary 0.4.3" src="https://img.shields.io/badge/Download-0.4.3-46d39a?style=for-the-badge">
   </a>
   <a href="https://github.com/ToddRiggins/desktop-secretary-releases">
     <img alt="Releases and update feed" src="https://img.shields.io/badge/Releases%20%26%20update%20feed-desktop--secretary--releases-62cdfd?style=for-the-badge">
@@ -55,7 +55,7 @@ repository.
 | | |
 |---|---|
 | 🗂️ **Tabbed groups** | Add, rename, close, drag-reorder, or middle-click-close tabs. Overflowing tabs get chevrons. |
-| 🎨 **Tab colors** | Right-click a tab → **Tab color** and choose from 15 professional palette colors. Colored labels use contrast-aware text and a black shadow. |
+| 🎨 **Tab colors** | Right-click a tab → **Tab color** and choose from 15 professional palette colors or open the custom color picker. Colored labels use contrast-aware text and a black shadow. |
 | 📡 **Live folders** | Each tab watches its backing folder, so files added, renamed, or removed in Explorer appear or disappear automatically. |
 | 🙈 **Hide and reopen** | Hiding a group keeps its tabs, folder, and files. Reopen it from the **Groups** submenu, which lists groups by their tab names. |
 | 📥 **Move-in, not link-in** | Dropping an item moves it into the active tab's folder under `%LOCALAPPDATA%`. |
@@ -71,7 +71,7 @@ repository.
 
 ## 📦 Install
 
-1. **[Download DesktopSecretary-Setup-0.4.2.exe](https://github.com/ToddRiggins/desktop-secretary-releases/releases/latest/download/DesktopSecretary-Setup-0.4.2.exe)**
+1. **[Download DesktopSecretary-Setup-0.4.3.exe](https://github.com/ToddRiggins/desktop-secretary-releases/releases/latest/download/DesktopSecretary-Setup-0.4.3.exe)**
    from the [latest release](https://github.com/ToddRiggins/desktop-secretary-releases/releases/latest).
 2. Run it. The installer is per-user and needs no administrator rights.
 3. Launch **Desktop Secretary** from the Start menu.
@@ -165,7 +165,7 @@ the blue **Windows protected your PC** dialog. That is a reputation warning, not
 a malware detection.
 
 - To run a download: **More info → Run anyway**, or run
-  `Unblock-File -Path .\DesktopSecretary-Setup-0.4.2.exe`.
+  `Unblock-File -Path .\DesktopSecretary-Setup-0.4.3.exe`.
 - To remove the warning for distribution, sign with a code-signing certificate:
   - **EV certificate** — SmartScreen trust is immediate.
   - **OV certificate** — the publisher starts unknown and reputation builds over
@@ -203,7 +203,7 @@ Build the installer with [Inno Setup 6](https://jrsoftware.org/isinfo.php):
 ISCC.exe installer\DesktopSecretary.iss
 ```
 
-Output: `dist\DesktopSecretary-Setup-0.4.2.exe`.
+Output: `dist\DesktopSecretary-Setup-0.4.3.exe`.
 
 ## 🧱 Repository layout
 

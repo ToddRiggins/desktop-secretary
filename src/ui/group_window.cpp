@@ -1,6 +1,7 @@
 #include "ui/group_window.h"
 
 #include <commctrl.h>
+#include <commdlg.h>
 #include <commoncontrols.h>
 #include <d2d1.h>
 #include <dwrite.h>
@@ -89,7 +90,9 @@ constexpr UINT kTabNew = 201;
 constexpr UINT kTabClose = 202;
 constexpr UINT kTabShowFolder = 203;
 constexpr UINT kTabImportFolder = 204;
+constexpr UINT kTabColorCustom = 299;
 constexpr UINT kTabColorFirst = 300;
+constexpr uint32_t kCustomBlackFlag = 0x01000000u;
 
 struct TabColorChoice {
     const wchar_t* name;
@@ -1349,11 +1352,35 @@ void GroupWindow::ImportFolder() {
 
 void GroupWindow::SetTabColor(int index, uint32_t color) {
     if (index < 0 || index >= static_cast<int>(tabs_.size())) return;
-    const uint32_t normalized = color & 0xFFFFFFu;
-    if (tabs_[index].color == normalized) return;
-    tabs_[index].color = normalized;
+    if (tabs_[index].color == color) return;
+    tabs_[index].color = color;
     app_.Save();
     Render();
+}
+
+void GroupWindow::ChooseTabColor(int index) {
+    if (index < 0 || index >= static_cast<int>(tabs_.size())) return;
+    static COLORREF custom_colors[16] = {};
+    const uint32_t current_rgb = tabs_[index].color & 0xFFFFFFu;
+    const COLORREF initial = tabs_[index].color == 0
+                                 ? RGB(69, 123, 157)
+                                 : RGB((current_rgb >> 16) & 0xFF, (current_rgb >> 8) & 0xFF,
+                                       current_rgb & 0xFF);
+    CHOOSECOLORW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = hwnd_;
+    dialog.rgbResult = initial;
+    dialog.lpCustColors = custom_colors;
+    dialog.Flags = CC_ANYCOLOR | CC_FULLOPEN | CC_RGBINIT;
+    if (!ChooseColorW(&dialog)) return;
+
+    const COLORREF chosen = dialog.rgbResult;
+    uint32_t color = (static_cast<uint32_t>(GetRValue(chosen)) << 16) |
+                     (static_cast<uint32_t>(GetGValue(chosen)) << 8) |
+                     static_cast<uint32_t>(GetBValue(chosen));
+    // Keep custom black distinct from the "no color" default.
+    if (color == 0) color = kCustomBlackFlag;
+    SetTabColor(index, color);
 }
 
 void GroupWindow::DrawTabColorItem(const DRAWITEMSTRUCT& item) const {
@@ -2147,7 +2174,7 @@ void GroupWindow::Render() {
         const bool hovered = static_cast<int>(i) == hovered_tab_;
 
         const uint32_t rgb = tabs_[i].color & 0xFFFFFFu;
-        const bool colored = rgb != 0;
+        const bool colored = tabs_[i].color != 0;
         const BYTE red = static_cast<BYTE>((rgb >> 16) & 0xFF);
         const BYTE green = static_cast<BYTE>((rgb >> 8) & 0xFF);
         const BYTE blue = static_cast<BYTE>(rgb & 0xFF);
@@ -2667,6 +2694,8 @@ void GroupWindow::ShowTabMenu(POINT screen, int index) {
         AppendMenuW(colors, MF_OWNERDRAW, kTabColorFirst + static_cast<UINT>(i),
                     reinterpret_cast<LPCWSTR>(&kTabColorChoices[i]));
     }
+    AppendMenuW(colors, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(colors, MF_STRING, kTabColorCustom, L"Custom color...");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(colors), L"Tab color");
 
     SetForegroundWindow(hwnd_);
@@ -2676,6 +2705,10 @@ void GroupWindow::ShowTabMenu(POINT screen, int index) {
     tab_color_menu_tab_ = -1;
     DestroyMenu(menu);
 
+    if (command == kTabColorCustom) {
+        ChooseTabColor(index);
+        return;
+    }
     if (command >= kTabColorFirst &&
         command < kTabColorFirst + static_cast<UINT>(std::size(kTabColorChoices))) {
         SetTabColor(index, kTabColorChoices[command - kTabColorFirst].color);
