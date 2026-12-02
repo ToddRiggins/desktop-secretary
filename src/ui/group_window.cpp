@@ -51,8 +51,10 @@ constexpr int kTabHeight = 30;
 constexpr int kTabGap = 4;
 constexpr int kPlusSize = 26;
 constexpr int kStatusH = 32;
-constexpr int kCellH = 102;
-constexpr int kIcon = 44;
+constexpr int kCellW = 96;
+constexpr int kCellH = 88;
+constexpr int kCellContentH = 84;
+constexpr int kIcon = 40;
 constexpr float kTabMinW = 72.0f;
 constexpr float kTabArrowW = 18.0f;
 constexpr int kScrollbarSpace = 14;
@@ -1635,7 +1637,7 @@ void GroupWindow::RevealItem(int index) const {
 }
 
 int GroupWindow::Columns() const {
-    return std::clamp((card_w_ - 40) / 120, 3, 8);
+    return std::clamp((card_w_ - 32) / kCellW, 3, 10);
 }
 
 int GroupWindow::Rows() const {
@@ -2338,23 +2340,25 @@ void GroupWindow::Render() {
 
         for (int i = 0; i < shown; ++i) {
             if (start + i >= static_cast<int>(order.size())) break;
-            Item& item = items[order[start + i]];
+            const int item_index = order[start + i];
+            Item& item = items[item_index];
             const int column = i % columns_;
             const int row = i / columns_;
             const float cell_x = grid_left + column * cell_width;
             const float cell_y = grid_top + row * kCellH;
             const RECT cell = {static_cast<LONG>(cell_x) + 3, static_cast<LONG>(cell_y),
                                static_cast<LONG>(cell_x + cell_width) - 3,
-                               static_cast<LONG>(cell_y) + 98};
+                               static_cast<LONG>(cell_y) + kCellContentH};
             item.hit = cell;
 
             const bool selected = IsSelectedPath(item.path);
-            if (selected || start + i == hovered_) {
+            if (selected || item_index == hovered_) {
                 auto highlight = solid(Color(
                     255, 255, 255, static_cast<BYTE>(selected ? 40 : 18)));
                 if (highlight) {
                     target->FillRoundedRectangle(
-                        rounded(D2D1::RectF(cell_x, cell_y, cell_x + cell_width, cell_y + 96),
+                        rounded(D2D1::RectF(cell_x, cell_y, cell_x + cell_width,
+                                            cell_y + kCellContentH),
                                 10),
                         highlight.Get());
                 }
@@ -2388,7 +2392,7 @@ void GroupWindow::Render() {
                     const float icon_x = cell_x + (cell_width - kIcon) / 2;
                     target->DrawBitmap(
                         item.d2d_icon,
-                        D2D1::RectF(icon_x, cell_y + 8, icon_x + kIcon, cell_y + 8 + kIcon),
+                        D2D1::RectF(icon_x, cell_y + 4, icon_x + kIcon, cell_y + 4 + kIcon),
                         1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
                 }
             }
@@ -2403,14 +2407,14 @@ void GroupWindow::Render() {
                     Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
                     if (SUCCEEDED(SharedFactories().dwrite->CreateTextLayout(
                             item.name.c_str(), static_cast<UINT32>(item.name.size()),
-                            renderer_->item_format.Get(), layout_width, 34.0f,
+                            renderer_->item_format.Get(), layout_width, 30.0f,
                             layout.GetAddressOf()))) {
                         item.text_layout = std::move(layout);
                     }
                 }
             }
             if (text_brush && item.text_layout) {
-                target->DrawTextLayout(D2D1::Point2F(cell_x + 2, cell_y + 58),
+                target->DrawTextLayout(D2D1::Point2F(cell_x + 2, cell_y + 48),
                                        item.text_layout.Get(), text_brush.Get());
             }
         }
