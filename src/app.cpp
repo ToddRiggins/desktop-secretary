@@ -3,6 +3,7 @@
 #include <commdlg.h>
 #include <commctrl.h>
 #include <shellapi.h>
+#include <shlwapi.h>
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
@@ -39,12 +40,97 @@ BOOL CALLBACK FindProcessWindow(HWND window, LPARAM parameter) {
     return FALSE;
 }
 
+std::wstring DefaultBrowserExecutable() {
+    wchar_t path[2048] = {};
+    DWORD size = static_cast<DWORD>(std::size(path));
+    HRESULT result = AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_EXECUTABLE, L"http", L"open",
+                                      path, &size);
+    if (FAILED(result) || path[0] == L'\0') {
+        size = static_cast<DWORD>(std::size(path));
+        result = AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_EXECUTABLE, L".html", L"open",
+                                   path, &size);
+    }
+    std::wstring executable = SUCCEEDED(result) ? path : L"";
+    if (!executable.empty() && executable.front() == L'"') executable.erase(0, 1);
+    if (!executable.empty() && executable.back() == L'"') executable.pop_back();
+    return executable;
+}
+
+struct BrowserWindowSearch {
+    std::wstring executable;
+    HWND window = nullptr;
+};
+
+bool SameExecutable(const std::wstring& a, const std::wstring& b) {
+    if (a.empty() || b.empty()) return false;
+    if (_wcsicmp(a.c_str(), b.c_str()) == 0) return true;
+    const size_t a_slash = a.find_last_of(L"\\/");
+    const size_t b_slash = b.find_last_of(L"\\/");
+    const wchar_t* a_name = a.c_str() + (a_slash == std::wstring::npos ? 0 : a_slash + 1);
+    const wchar_t* b_name = b.c_str() + (b_slash == std::wstring::npos ? 0 : b_slash + 1);
+    return _wcsicmp(a_name, b_name) == 0;
+}
+
+BOOL CALLBACK FindBrowserWindow(HWND window, LPARAM parameter) {
+    auto* data = reinterpret_cast<BrowserWindowSearch*>(parameter);
+    if (!IsWindowVisible(window) || GetWindowTextLengthW(window) == 0) return TRUE;
+    if ((GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0) return TRUE;
+
+    DWORD process_id = 0;
+    GetWindowThreadProcessId(window, &process_id);
+    if (!process_id) return TRUE;
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process_id);
+    if (!process) return TRUE;
+    wchar_t executable[2048] = {};
+    DWORD size = static_cast<DWORD>(std::size(executable));
+    const bool matched = QueryFullProcessImageNameW(process, 0, executable, &size) &&
+                         SameExecutable(executable, data->executable);
+    CloseHandle(process);
+    if (!matched) return TRUE;
+    data->window = window;
+    return FALSE;
+}
+
+HWND FindExistingBrowserWindow() {
+    std::wstring executable = DefaultBrowserExecutable();
+    if (executable.empty()) return nullptr;
+    BrowserWindowSearch search{executable, nullptr};
+    EnumWindows(FindBrowserWindow, reinterpret_cast<LPARAM>(&search));
+    return search.window;
+}
+
+void ActivateWindow(HWND window) {
+    if (!window) return;
+    ShowWindow(window, SW_RESTORE);
+    const HWND foreground = GetForegroundWindow();
+    const DWORD foreground_thread =
+        foreground ? GetWindowThreadProcessId(foreground, nullptr) : 0;
+    const DWORD this_thread = GetCurrentThreadId();
+    const bool attached = foreground_thread && foreground_thread != this_thread &&
+                          AttachThreadInput(this_thread, foreground_thread, TRUE);
+    SetForegroundWindow(window);
+    if (attached) AttachThreadInput(this_thread, foreground_thread, FALSE);
+}
+
 void OpenShellTarget(HWND owner, const std::wstring& target) {
     if (target.empty()) return;
 
     // The groups are WS_EX_NOACTIVATE and intentionally avoid taking the
-    // foreground. Grant the launched browser permission to come forward.
-    AllowSetForegroundWindow(ASFW_ANY);
+    // foreground, so Windows blocks their child launches from activating.
+    // Briefly activate an off-screen normal window to hand this thread the
+    // foreground state, then let the browser take over.
+    HWND activation = CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"", WS_POPUP,
+                                      -32000, -32000, 1, 1, nullptr, nullptr,
+                                      GetModuleHandleW(nullptr), nullptr);
+    if (activation) {
+        ShowWindow(activation, SW_SHOWNA);
+        ActivateWindow(activation);
+        // If the browser is already running, its window has to be foreground
+        // before the shell hands it the new URL; otherwise the tab opens in a
+        // background window.
+        ActivateWindow(FindExistingBrowserWindow());
+        AllowSetForegroundWindow(ASFW_ANY);
+    }
 
     SHELLEXECUTEINFOW info{};
     info.cbSize = sizeof(info);
@@ -55,9 +141,13 @@ void OpenShellTarget(HWND owner, const std::wstring& target) {
     info.nShow = SW_SHOWNORMAL;
     if (!ShellExecuteExW(&info)) {
         ShellExecuteW(owner, L"open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        if (activation) DestroyWindow(activation);
         return;
     }
-    if (!info.hProcess) return;
+    if (!info.hProcess) {
+        if (activation) DestroyWindow(activation);
+        return;
+    }
 
     const DWORD process_id = GetProcessId(info.hProcess);
     AllowSetForegroundWindow(process_id);
@@ -69,6 +159,7 @@ void OpenShellTarget(HWND owner, const std::wstring& target) {
         SetForegroundWindow(found.window);
     }
     CloseHandle(info.hProcess);
+    if (activation) DestroyWindow(activation);
 }
 
 HRESULT CALLBACK AboutHyperlinkCallback(HWND owner, UINT notification, WPARAM,
