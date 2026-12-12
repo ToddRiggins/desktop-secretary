@@ -38,7 +38,7 @@ No Electron. No Godot. No runtime. A single C++20 executable using Win32,
 Direct2D, and DirectWrite.
 
 <p align="center">
-  <img src="docs/group-preview.png" alt="Desktop Secretary group with colored Work, Games, and Archive tabs, real files, and the current status bar" width="760">
+  <img src="docs/group-preview.png" alt="Desktop Secretary 0.6.29 group with Work, Games, and Archive tabs, header hide/roll-up buttons, real files, and the status bar" width="760">
 </p>
 
 Installers and the in-app update feed live in the public
@@ -60,19 +60,23 @@ repository.
 | | |
 |---|---|
 | 🗂️ **Tabbed groups** | Add, rename, close, drag-reorder, or middle-click-close tabs. Overflowing tabs get chevrons. |
+| 🎛️ **Header controls** | Flat minus button hides the group; the button below it rolls the group up or expands it. |
+| 🪟 **Group stacking** | Clicking or moving a group brings it above other groups while keeping it below normal apps. |
+| 📋 **Tray group list** | The tray menu lists every group alphabetically in its active tab color. Click one to show or hide that group. |
 | 🎨 **Tab colors** | Right-click a tab → **Tab color** and choose from 15 professional palette colors or open the custom color picker. Colored tabs use white labels with a black shadow. |
 | 🧮 **Windows-style sorting** | Sort by Name, Date modified, Date created, Date accessed, Type, or Size, ascending or descending. Folders always stay before files, matching Windows Explorer. |
 | 🪟 **Windows item menu** | Right-click any file or folder for the standard Windows shell menu, including Open, Open with, Copy as path, Send to, Cut/Copy, Delete, Properties, and installed application actions. |
 | 🧹 **Remove group or tab** | Remove a tab or an entire group while moving its files to the Desktop first. Unlike Hide, Remove does not keep the tab/group in the app. |
 | 📡 **Live folders** | Each tab watches its backing folder, so files added, renamed, or removed in Explorer appear or disappear automatically. |
-| 🙈 **Hide and reopen** | Hiding a group keeps its tabs, folder, and files. Reopen it from the **Groups** submenu, which lists groups by their tab names. |
+| 🙈 **Hide and reopen** | Hiding a group keeps its tabs, folder, and files. Reopen it from the tray group list or the **Groups** submenu. |
 | 📥 **Move-in, not link-in** | Dropping an item moves it into the active tab's folder under `%LOCALAPPDATA%`. |
 | 📤 **Drag back out** | Drag any item to the Desktop or Explorer; Windows moves it there and the group prunes it. |
 | 🖱️ **Resizable cards** | Drag any edge or corner. Drag the card or any tab to move the group; Ctrl+drag a tab to reorder it. Resizing snaps edges to other groups and screen edges with the same blue guide lines. Lock, roll up, and snap with configurable gaps. |
-| 🪟 **Background groups** | Groups stay below normal app windows and do not take focus when clicked. Display changes leave their positions untouched. |
-| 👀 **Peek / quick-hide** | `Ctrl+Alt+P` temporarily raises all groups above other apps; `Ctrl+Alt+H` hides or restores all groups. |
+| 🪟 **Background groups** | Groups stay below normal app windows and do not take focus when clicked. Clicking or moving one raises it above other groups only. |
+| 👀 **Peek / quick-hide** | `Ctrl+Alt+P` temporarily raises all groups above other apps. `Ctrl+Alt+H` hides or restores all groups; the tray menu also has **Show all groups** and **Quick-hide groups**. |
+| 🖱️ **Outside-click selection** | Clicking outside a group clears its selected items and highlight. |
 | 🔍 **Crisp text** | DirectWrite on a Direct2D surface at physical pixel size, per-monitor DPI aware. |
-| 🌒 **Translucent shell** | Rounded, layered card with an inset canvas and an optional compact status bar showing drive free space, file/folder counts, recursive total size, and selection details. Folder totals are cached between launches; a recursive watcher updates tab and nested changes. |
+| 🌒 **Layered shell** | Rounded card with an inset canvas and an optional compact status bar showing drive free space, file/folder counts, recursive total size, and selection details. Folder totals are cached between launches; a recursive watcher updates tab and nested changes. |
 | 🗂️ **Per-tab views** | Large, medium, or small icons, List, or Details. Right-click a tab or the card and choose View; Ctrl+mouse wheel changes icon size. |
 | 🔄 **Built-in updates** | Automatic startup check (cached for 24 hours) plus manual **Check for updates…**. SHA-256 verification, Download/Cancel prompts, progress, and stale-installer cleanup. |
 | 🧰 **Diagnostics** | App log, automatic `state.ini.bak`, state export, layout snapshots, and recovery prompts for unreadable state. |
@@ -105,9 +109,11 @@ installer. See [Code signing and SmartScreen](#-code-signing-and-smartscreen).
 5. Drag an empty part of the card or any tab to move it; Ctrl+drag a tab to reorder tabs; drag an edge to resize it.
    Groups snap to other groups and screen edges with guide lines and a configurable gap; hold **Shift** to place freely.
 6. Right-click a tab → **Tab color** to give each tab a distinct palette color.
-7. Right-click a group for lock, roll-up, folder import, layout snapshot, and diagnostics actions.
-8. Press `Ctrl+Alt+P` to temporarily raise all groups above other windows; press again to send them back.
-9. Press `Ctrl+Alt+H` to hide or restore every group.
+7. Use the top-right **minus** button to hide the group, or the button below it to roll up/expand.
+8. Right-click a group for sorting, view, folder import, lock, roll-up, and diagnostics actions.
+9. Open the tray icon menu to see every group in its tab color; click one to show or hide it.
+10. Press `Ctrl+Alt+P` to temporarily raise all groups above other windows; press again to send them back.
+11. Press `Ctrl+Alt+H` to hide or restore every group.
 
 ## 🧭 How items move
 
@@ -131,7 +137,7 @@ Desktop                              %LOCALAPPDATA%\Desktop Secretary\Groups
 
 ## ⚙️ Settings
 
-Right-click a group or the tray icon → **Settings…**
+Right-click the tray icon → **Settings…**
 
 - **Font size:** Small / Normal / Large / Extra large.
 - **Snap groups to edges:** align groups to other groups and screen edges while moving;
@@ -175,10 +181,14 @@ a malware detection.
 
 - To run a download: **More info → Run anyway**, or run
   `Unblock-File -Path .\DesktopSecretary-Setup-0.6.29.exe`.
-- To remove the warning for distribution, sign with a code-signing certificate:
-  - **EV certificate** — SmartScreen trust is immediate.
-  - **OV certificate** — the publisher starts unknown and reputation builds over
-    downloads.
+- To remove the unsigned warning for distribution, sign with a trusted
+  code-signing certificate or a managed signing service:
+  - **OV certificate** — shows your verified publisher; SmartScreen reputation
+    builds over downloads.
+  - **EV certificate** — also shows your publisher, but EV no longer bypasses
+    SmartScreen; reputation still builds.
+  - **Azure Artifact Signing** (formerly Trusted Signing) — managed signing with
+    your validated publisher identity.
 - A self-signed certificate only helps on machines where its root is manually
   trusted; it provides no public reputation and is not a distribution fix.
 
