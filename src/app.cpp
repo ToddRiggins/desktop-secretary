@@ -1619,6 +1619,32 @@ void App::Shutdown() {
     PostQuitMessage(0);
 }
 
+void App::RaiseGroup(GroupWindow& group) {
+    HWND target = group.hwnd();
+    if (!target) return;
+
+    HWND highest_group = nullptr;
+    for (HWND window = GetTopWindow(nullptr); window; window = GetWindow(window, GW_HWNDNEXT)) {
+        const bool is_group = std::any_of(
+            groups_.begin(), groups_.end(),
+            [window](const std::unique_ptr<GroupWindow>& candidate) {
+                return candidate->hwnd() == window;
+            });
+        if (is_group && IsWindowVisible(window)) {
+            highest_group = window;
+            break;
+        }
+    }
+    if (!highest_group || highest_group == target) return;
+
+    // Insert the clicked group directly above the highest group, but below the
+    // non-group window that sits above the group stack.
+    const HWND above = GetWindow(highest_group, GW_HWNDPREV);
+    group.EnableGroupZOrder(true);
+    SetWindowPos(target, above ? above : HWND_TOP, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
 void App::BeginGroupDrag(GroupWindow&) {
     drag_cards_.clear();
     drag_cards_.reserve(groups_.size());

@@ -46,6 +46,7 @@ public:
     void Save();
     void RequestQuit();
     void BeginGroupDrag(GroupWindow& moving);
+    void RaiseGroup(GroupWindow& group);
     void EndGroupDrag();
     void EndGroupResize();
     void NotifyGroupClosed(GroupWindow* group);

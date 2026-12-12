@@ -46,6 +46,7 @@ public:
     void Show();
     void SetQuickHidden(bool hidden);
     void SetPeek(bool active);
+    void EnableGroupZOrder(bool enable) { group_z_order_enabled_ = enable; }
     void SetStatusBarVisible(bool visible);
     void EnsureVisible();
     void Destroy();
@@ -233,6 +234,7 @@ private:
     bool locked_ = false;
     bool rolled_up_ = false;
     bool peek_mode_ = false;
+    bool group_z_order_enabled_ = false;
     bool show_status_bar_ = true;
     std::wstring status_free_space_;
     std::wstring status_free_space_folder_;

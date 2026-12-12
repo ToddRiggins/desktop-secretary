@@ -2840,9 +2840,9 @@ void GroupWindow::Render() {
     if (!renderer_->card_fill) {
         D2D1_GRADIENT_STOP stops[2];
         stops[0].position = 0.0f;
-        stops[0].color = Color(28, 30, 34, 176);
+        stops[0].color = Color(28, 30, 34, 235);
         stops[1].position = 1.0f;
-        stops[1].color = Color(17, 18, 21, 204);
+        stops[1].color = Color(17, 18, 21, 245);
         Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> stop_collection;
         target->CreateGradientStopCollection(stops, 2, D2D1_GAMMA_2_2,
                                              D2D1_EXTEND_MODE_CLAMP,
@@ -4239,7 +4239,7 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return MA_NOACTIVATE;
 
     case WM_WINDOWPOSCHANGING: {
-        if (!peek_mode_) {
+        if (!peek_mode_ && !group_z_order_enabled_) {
             auto* position = reinterpret_cast<WINDOWPOS*>(lparam);
             if (position) {
                 // Keep the widget layer below normal application windows even
@@ -4285,7 +4285,12 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return InRoundRect(card, x, y, kRadius) ? HTCLIENT : HTTRANSPARENT;
     }
 
+    case WM_RBUTTONDOWN:
+        app_.RaiseGroup(*this);
+        return 0;
+
     case WM_LBUTTONDOWN: {
+        app_.RaiseGroup(*this);
         const float scale = TotalScale();
         const int x = static_cast<int>(std::lround(static_cast<double>(GET_X_LPARAM(lparam)) / scale));
         const int y = static_cast<int>(std::lround(static_cast<double>(GET_Y_LPARAM(lparam)) / scale));
