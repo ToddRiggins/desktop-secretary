@@ -64,6 +64,9 @@ public:
     bool status_bar_visible() const { return status_bar_visible_; }
     void SetSnapGap(int gap);
     void SetStatusBarVisible(bool visible);
+    void ShowAll();
+    void ToggleQuickHide();
+    void TogglePeek();
 
 private:
     static LRESULT CALLBACK HostProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
@@ -75,12 +78,10 @@ private:
     void AddTray();
     void RemoveTray();
     void ShowTrayMenu();
-    void ShowAll();
     void ShowGroup(size_t index);
+    void ShowGroupOnly(size_t index);
     void SetQuickHidden(bool hidden);
     void SetPeek(bool active);
-    void ToggleQuickHide();
-    void TogglePeek();
     void ReopenGroup(size_t index);
     void DeleteClosedGroup(size_t index);
     bool RecoverOrphanedTabs();

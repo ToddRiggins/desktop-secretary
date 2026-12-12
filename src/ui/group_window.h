@@ -51,6 +51,7 @@ public:
     void Destroy();
     HWND hwnd() const { return hwnd_; }
     std::wstring display_name() const;
+    uint32_t current_tab_color() const;
     bool needs_save() const { return needs_save_; }
     size_t pending_operations() const { return pending_operations_; }
     RECT CardRect() const;

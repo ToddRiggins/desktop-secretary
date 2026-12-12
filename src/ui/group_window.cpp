@@ -33,6 +33,7 @@
 #include "core/layout_math.h"
 #include "core/strings.h"
 #include "ui/drag_source.h"
+#include "ui/menu_style.h"
 
 namespace {
 
@@ -89,12 +90,7 @@ constexpr UINT kMenuReveal = 3;
 constexpr UINT kMenuMoveDesktop = 4;
 constexpr UINT kMenuNewGroup = 5;
 constexpr UINT kMenuCloseGroup = 6;
-constexpr UINT kMenuExit = 7;
 constexpr UINT kMenuNewTab = 9;
-constexpr UINT kMenuSettings = 10;
-constexpr UINT kMenuDocumentation = 11;
-constexpr UINT kMenuAbout = 12;
-constexpr UINT kMenuCheckUpdates = 13;
 constexpr UINT kMenuUndo = 14;
 constexpr UINT kMenuRevealLast = 15;
 constexpr UINT kMenuSortName = 16;
@@ -116,8 +112,11 @@ constexpr UINT kMenuLockGroup = 23;
 constexpr UINT kMenuRollUp = 24;
 constexpr UINT kMenuShowTabFolder = 25;
 constexpr UINT kMenuImportFolder = 26;
-constexpr UINT kMenuDiagnostics = 27;
 constexpr UINT kMenuRemoveGroup = 28;
+constexpr UINT kMenuShowAllGroups = 34;
+constexpr UINT kMenuPeekGroups = 35;
+constexpr UINT kMenuQuickHideGroups = 36;
+constexpr UINT kMenuStatusBar = 37;
 constexpr UINT kHiddenTabFirst = 5000;
 constexpr UINT kTabRename = 200;
 constexpr UINT kTabNew = 201;
@@ -1148,6 +1147,14 @@ std::wstring GroupWindow::display_name() const {
     return label;
 }
 
+uint32_t GroupWindow::current_tab_color() const {
+    if (tabs_.empty() || active_tab_ < 0 ||
+        active_tab_ >= static_cast<int>(tabs_.size())) {
+        return 0;
+    }
+    return tabs_[active_tab_].color;
+}
+
 void GroupWindow::Destroy() {
     if (hwnd_ && IsWindow(hwnd_)) DestroyWindow(hwnd_);
 }
@@ -1694,8 +1701,9 @@ void GroupWindow::DrawTabColorItem(const DRAWITEMSTRUCT& item) const {
     if (!choice) return;
 
     const bool selected = (item.itemState & ODS_SELECTED) != 0;
-    HBRUSH background = GetSysColorBrush(selected ? COLOR_HIGHLIGHT : COLOR_MENU);
+    HBRUSH background = CreateSolidBrush(selected ? RGB(58, 58, 58) : RGB(32, 32, 32));
     FillRect(item.hDC, &item.rcItem, background);
+    DeleteObject(background);
 
     const int pad = S(8);
     const int swatch = S(15);
@@ -1717,8 +1725,7 @@ void GroupWindow::DrawTabColorItem(const DRAWITEMSTRUCT& item) const {
     }
 
     SetBkMode(item.hDC, TRANSPARENT);
-    SetTextColor(item.hDC,
-                 GetSysColor(selected ? COLOR_HIGHLIGHTTEXT : COLOR_MENUTEXT));
+    SetTextColor(item.hDC, RGB(240, 240, 240));
     HGDIOBJ old_font = SelectObject(item.hDC, GetStockObject(DEFAULT_GUI_FONT));
     RECT text_rect = item.rcItem;
     text_rect.left = swatch_rect.right + S(8);
@@ -3589,6 +3596,15 @@ void GroupWindow::ShowMenu(POINT screen) {
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kMenuNewTab, L"New tab");
     AppendMenuW(menu, MF_STRING, kMenuNewGroup, L"New group");
+    AppendMenuW(menu, MF_STRING, kMenuShowAllGroups, L"Show all groups");
+    AppendMenuW(menu, MF_STRING | (app_.peek_active() ? MF_CHECKED : 0), kMenuPeekGroups,
+                L"Peek groups\tCtrl+Alt+P");
+    AppendMenuW(menu, MF_STRING, kMenuQuickHideGroups,
+                app_.quick_hidden() ? L"Show groups\tCtrl+Alt+H"
+                                    : L"Quick-hide groups\tCtrl+Alt+H");
+    AppendMenuW(menu, MF_STRING | (app_.status_bar_visible() ? MF_CHECKED : 0), kMenuStatusBar,
+                L"Show status bar");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING | (locked_ ? MF_CHECKED : 0), kMenuLockGroup,
                 L"Lock group position and size");
     AppendMenuW(menu, MF_STRING, kMenuRollUp,
@@ -3596,14 +3612,6 @@ void GroupWindow::ShowMenu(POINT screen) {
     AppendMenuW(menu, MF_STRING, kMenuCloseGroup, L"Hide group");
     AppendMenuW(menu, MF_STRING, kMenuRemoveGroup, L"Remove group...");
     app_.AppendGroupsMenu(menu, hwnd_);
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, kMenuSettings, L"Settings...");
-    AppendMenuW(menu, MF_STRING, kMenuDiagnostics, L"Diagnostics...");
-    AppendMenuW(menu, MF_STRING, kMenuDocumentation, L"Documentation");
-    AppendMenuW(menu, MF_STRING, kMenuAbout, L"About Desktop Secretary");
-    AppendMenuW(menu, MF_STRING, kMenuCheckUpdates, L"Check for updates...");
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, kMenuExit, L"Exit Desktop Secretary");
 
     SetForegroundWindow(hwnd_);
     const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y,
@@ -3675,6 +3683,18 @@ void GroupWindow::ShowMenu(POINT screen) {
     case kMenuNewGroup:
         app_.NewGroup();
         break;
+    case kMenuShowAllGroups:
+        app_.ShowAll();
+        break;
+    case kMenuPeekGroups:
+        app_.TogglePeek();
+        break;
+    case kMenuQuickHideGroups:
+        app_.ToggleQuickHide();
+        break;
+    case kMenuStatusBar:
+        app_.SetStatusBarVisible(!app_.status_bar_visible());
+        break;
     case kMenuLockGroup:
         ToggleLocked();
         break;
@@ -3699,24 +3719,6 @@ void GroupWindow::ShowMenu(POINT screen) {
         } else {
             DestroyWindow(hwnd_);
         }
-        break;
-    case kMenuSettings:
-        app_.ShowSettings(hwnd_);
-        break;
-    case kMenuDiagnostics:
-        app_.ShowDiagnosticsMenu(hwnd_);
-        break;
-    case kMenuDocumentation:
-        app_.ShowDocumentation(hwnd_);
-        break;
-    case kMenuAbout:
-        app_.ShowAbout(hwnd_);
-        break;
-    case kMenuCheckUpdates:
-        app_.CheckForUpdates(hwnd_);
-        break;
-    case kMenuExit:
-        app_.RequestQuit();
         break;
     default:
         if (command >= kMenuFontFirst && command < kMenuFontFirst + 4) {
@@ -4228,7 +4230,12 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         break;
     }
 
+    case WM_INITMENUPOPUP:
+        RemovePopupMenuBorder();
+        return 0;
+
     case WM_MEASUREITEM: {
+        RemovePopupMenuBorder();
         auto* measure = reinterpret_cast<MEASUREITEMSTRUCT*>(lparam);
         if (measure && measure->CtlType == ODT_MENU) {
             measure->itemWidth = static_cast<UINT>(S(155));

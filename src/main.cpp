@@ -6,7 +6,26 @@
 #include "app.h"
 #include "core/app_paths.h"
 
+namespace {
+
+using SetPreferredAppModeFn = int(WINAPI*)(int);
+using FlushMenuThemesFn = void(WINAPI*)();
+
+void EnableDarkMenus() {
+    HMODULE uxtheme = LoadLibraryExW(L"uxtheme.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!uxtheme) return;
+    const auto set_mode = reinterpret_cast<SetPreferredAppModeFn>(
+        GetProcAddress(uxtheme, MAKEINTRESOURCEA(135)));
+    const auto flush = reinterpret_cast<FlushMenuThemesFn>(
+        GetProcAddress(uxtheme, MAKEINTRESOURCEA(136)));
+    if (set_mode) set_mode(2);  // ForceDark
+    if (flush) flush();
+}
+
+}  // namespace
+
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
+    EnableDarkMenus();
     const wchar_t* mutex_name =
         IsDevelopmentBuild() ? L"DesktopSecretaryDev" : L"DesktopSecretaryRelease";
     HANDLE mutex = CreateMutexW(nullptr, TRUE, mutex_name);

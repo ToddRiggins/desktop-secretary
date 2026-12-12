@@ -17,6 +17,7 @@
 #include "core/strings.h"
 #include "core/version.h"
 #include "ui/group_window.h"
+#include "ui/menu_style.h"
 #include "ui/settings_dialog.h"
 #include "update/updater.h"
 
@@ -178,30 +179,23 @@ constexpr UINT kTrayRetryDelayMs = 5000;
 constexpr UINT_PTR kSaveTimer = 2;
 constexpr UINT kSaveDelayMs = 300;
 
-constexpr UINT kTrayNewGroup = 1;
-constexpr UINT kTrayShowAll = 2;
-constexpr UINT kTrayExit = 3;
-constexpr UINT kTraySettings = 4;
-constexpr UINT kTrayDocumentation = 5;
-constexpr UINT kTrayAbout = 6;
-constexpr UINT kTrayCheckUpdates = 7;
-constexpr UINT kTrayDiagnostics = 8;
-constexpr UINT kTrayPeek = 9;
-constexpr UINT kTrayQuickHide = 10;
-constexpr UINT kTrayStatusBar = 11;
+constexpr UINT kTrayExit = 1;
+constexpr UINT kTraySettings = 2;
+constexpr UINT kTrayDocumentation = 3;
+constexpr UINT kTrayAbout = 4;
+constexpr UINT kTrayCheckUpdates = 5;
+constexpr UINT kTrayDiagnostics = 6;
+constexpr UINT kTrayGroupFirst = 10000;
 constexpr UINT kRestoreBackupMessage = WM_APP + 6;
 constexpr UINT kRestoreLayoutMessage = WM_APP + 7;
 constexpr int kPeekHotkey = 1;
 constexpr int kQuickHideHotkey = 2;
-constexpr UINT kFontFirst = 100;
 // Keep the open/closed group ranges disjoint; 300/500 collided once 200
 // groups were open.
 constexpr UINT kGroupOpenFirst = 1000;
 constexpr UINT kGroupClosedFirst = 2000;
 constexpr UINT kGroupDeleteFirst = 4000;
 
-constexpr float kFontScales[] = {0.9f, 1.0f, 1.15f, 1.3f};
-constexpr const wchar_t* kFontLabels[] = {L"Small", L"Normal", L"Large", L"Extra large"};
 
 HWND g_host_window = nullptr;
 
@@ -463,37 +457,219 @@ void App::RemoveTray() {
     }
 }
 
-void App::ShowTrayMenu() {
-    HMENU menu = CreatePopupMenu();
-    AppendGroupsMenu(menu, nullptr);
-    AppendMenuW(menu, MF_STRING, kTrayNewGroup, L"New group");
-    AppendMenuW(menu, MF_STRING | (groups_.empty() ? MF_GRAYED : 0), kTrayShowAll,
-                L"Show all groups");
-    AppendMenuW(menu, MF_STRING | (groups_.empty() ? MF_GRAYED : 0), kTrayPeek,
-                L"Peek groups\tCtrl+Alt+P");
-    AppendMenuW(menu, MF_STRING | (groups_.empty() ? MF_GRAYED : 0), kTrayQuickHide,
-                quick_hidden_ ? L"Show groups\tCtrl+Alt+H" : L"Quick-hide groups\tCtrl+Alt+H");
-    AppendMenuW(menu, MF_STRING | (status_bar_visible_ ? MF_CHECKED : 0), kTrayStatusBar,
-                L"Show status bar");
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+struct TrayMenuItem {
+    enum class Kind { Group, Command, Separator };
+    Kind kind = Kind::Command;
+    std::wstring label;
+    uint32_t color = 0;
+    bool visible = false;
+    bool open = false;
+    size_t index = 0;
+    UINT command = 0;
+    bool enabled = true;
+};
 
-    HMENU fonts = CreatePopupMenu();
-    for (int i = 0; i < 4; ++i) {
-        AppendMenuW(fonts, MF_STRING, kFontFirst + i, kFontLabels[i]);
-        if (std::fabs(user_scale_ - kFontScales[i]) < 0.01f) {
-            CheckMenuRadioItem(fonts, kFontFirst + i, kFontFirst + i, kFontFirst + i,
-                               MF_BYCOMMAND);
-        }
+std::wstring GroupNameFromState(const GroupState& group) {
+    std::wstring label;
+    for (const TabState& tab : group.tabs) {
+        if (tab.title.empty()) continue;
+        if (!label.empty()) label += L" · ";
+        label += tab.title;
     }
-    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(fonts), L"Font size");
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, kTraySettings, L"Settings...");
-    AppendMenuW(menu, MF_STRING, kTrayDocumentation, L"Documentation");
-    AppendMenuW(menu, MF_STRING, kTrayAbout, L"About Desktop Secretary");
-    AppendMenuW(menu, MF_STRING, kTrayCheckUpdates, L"Check for updates...");
-    AppendMenuW(menu, MF_STRING, kTrayDiagnostics, L"Diagnostics...");
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, kTrayExit, L"Exit Desktop Secretary");
+    if (label.empty()) label = group.title.empty() ? L"Group" : group.title;
+    return label;
+}
+
+uint32_t GroupColorFromState(const GroupState& group) {
+    if (group.tabs.empty()) return 0;
+    int active = group.active_tab;
+    if (active < 0 || active >= static_cast<int>(group.tabs.size())) active = 0;
+    return group.tabs[static_cast<size_t>(active)].color;
+}
+
+int MenuScale(HWND window) {
+    UINT dpi = window ? GetDpiForWindow(window) : 96;
+    if (!dpi) dpi = 96;
+    return static_cast<int>(std::lround(static_cast<double>(dpi) / 96.0));
+}
+
+void MeasureTrayMenuItem(HWND window, MEASUREITEMSTRUCT* measure) {
+    RemovePopupMenuBorder();
+    const auto* entry = reinterpret_cast<const TrayMenuItem*>(measure->itemData);
+    if (!entry) return;
+    const int scale = MenuScale(window);
+    if (entry->kind == TrayMenuItem::Kind::Separator) {
+        measure->itemWidth = static_cast<UINT>(scale * 220);
+        measure->itemHeight = static_cast<UINT>(scale * 8);
+        return;
+    }
+    HDC dc = GetDC(window);
+    HGDIOBJ old_font = SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
+    SIZE text{};
+    GetTextExtentPoint32W(dc, entry->label.c_str(),
+                          static_cast<int>(entry->label.size()), &text);
+    SelectObject(dc, old_font);
+    ReleaseDC(window, dc);
+    const int extra = entry->kind == TrayMenuItem::Kind::Group ? 44 : 24;
+    const int width = std::clamp(static_cast<int>(text.cx) + scale * extra, scale * 220,
+                                 scale * 460);
+    measure->itemWidth = static_cast<UINT>(width);
+    measure->itemHeight = static_cast<UINT>(scale * (entry->kind == TrayMenuItem::Kind::Group
+                                                        ? 30
+                                                        : 28));
+}
+
+void DrawTrayMenuItem(HWND window, const DRAWITEMSTRUCT& item) {
+    const auto* entry = reinterpret_cast<const TrayMenuItem*>(item.itemData);
+    if (!entry) return;
+    const int scale = MenuScale(window);
+    const bool selected = (item.itemState & ODS_SELECTED) != 0;
+    const bool disabled = !entry->enabled || (item.itemState & ODS_GRAYED) != 0;
+
+    HBRUSH background = CreateSolidBrush(selected ? RGB(58, 58, 58) : RGB(32, 32, 32));
+    FillRect(item.hDC, &item.rcItem, background);
+    DeleteObject(background);
+
+    if (entry->kind == TrayMenuItem::Kind::Separator) {
+        HPEN line = CreatePen(PS_SOLID, std::max(1, scale), RGB(70, 70, 70));
+        HGDIOBJ old_pen = SelectObject(item.hDC, line);
+        const int y = (item.rcItem.top + item.rcItem.bottom) / 2;
+        MoveToEx(item.hDC, item.rcItem.left + scale * 8, y, nullptr);
+        LineTo(item.hDC, item.rcItem.right - scale * 8, y);
+        SelectObject(item.hDC, old_pen);
+        DeleteObject(line);
+        return;
+    }
+
+    if (entry->kind == TrayMenuItem::Kind::Command) {
+        RECT text_rect = item.rcItem;
+        text_rect.left += scale * 12;
+        text_rect.right -= scale * 12;
+        SetBkMode(item.hDC, TRANSPARENT);
+        SetTextColor(item.hDC, disabled ? RGB(130, 130, 130) : RGB(240, 240, 240));
+        HGDIOBJ old_font = SelectObject(item.hDC, GetStockObject(DEFAULT_GUI_FONT));
+        DrawTextW(item.hDC, entry->label.c_str(), -1, &text_rect,
+                  DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS);
+        SelectObject(item.hDC, old_font);
+        return;
+    }
+
+    uint32_t rgb = entry->color & 0xFFFFFFu;
+    const bool colored = entry->color != 0;
+    BYTE red = static_cast<BYTE>((rgb >> 16) & 0xFF);
+    BYTE green = static_cast<BYTE>((rgb >> 8) & 0xFF);
+    BYTE blue = static_cast<BYTE>(rgb & 0xFF);
+    if (!colored) {
+        red = entry->visible ? 58 : 45;
+        green = entry->visible ? 60 : 46;
+        blue = entry->visible ? 65 : 50;
+    } else if (!entry->visible) {
+        red = static_cast<BYTE>(red * 55 / 100);
+        green = static_cast<BYTE>(green * 55 / 100);
+        blue = static_cast<BYTE>(blue * 55 / 100);
+    }
+
+    RECT pill = item.rcItem;
+    InflateRect(&pill, -scale * 5, -scale * 3);
+    HBRUSH fill = CreateSolidBrush(RGB(red, green, blue));
+    HGDIOBJ old_brush = SelectObject(item.hDC, fill);
+    HGDIOBJ old_pen = SelectObject(item.hDC, GetStockObject(NULL_PEN));
+    RoundRect(item.hDC, pill.left, pill.top, pill.right, pill.bottom,
+              scale * 10, scale * 10);
+    SelectObject(item.hDC, old_pen);
+    SelectObject(item.hDC, old_brush);
+    DeleteObject(fill);
+
+    const int luminance = (red * 299 + green * 587 + blue * 114) / 1000;
+    COLORREF text_color = RGB(245, 245, 245);
+    if (!entry->visible) {
+        text_color = RGB(165, 165, 165);
+    } else if (luminance > 155) {
+        text_color = RGB(22, 22, 22);
+    }
+
+    RECT text_rect = pill;
+    text_rect.left += scale * 10;
+    text_rect.right -= scale * 10;
+    SetBkMode(item.hDC, TRANSPARENT);
+    SetTextColor(item.hDC, text_color);
+    HGDIOBJ old_font = SelectObject(item.hDC, GetStockObject(DEFAULT_GUI_FONT));
+    DrawTextW(item.hDC, entry->label.c_str(), -1, &text_rect,
+              DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS);
+    SelectObject(item.hDC, old_font);
+}
+
+void App::ShowTrayMenu() {
+    std::vector<TrayMenuItem> items;
+    items.reserve(groups_.size() + closed_groups_.size() + 7);
+    for (size_t i = 0; i < groups_.size(); ++i) {
+        TrayMenuItem entry;
+        entry.kind = TrayMenuItem::Kind::Group;
+        entry.label = groups_[i]->display_name();
+        entry.color = groups_[i]->current_tab_color();
+        entry.visible = IsWindowVisible(groups_[i]->hwnd()) != FALSE;
+        entry.open = true;
+        entry.index = i;
+        items.push_back(std::move(entry));
+    }
+    for (size_t i = 0; i < closed_groups_.size(); ++i) {
+        TrayMenuItem entry;
+        entry.kind = TrayMenuItem::Kind::Group;
+        entry.label = GroupNameFromState(closed_groups_[i]);
+        entry.color = GroupColorFromState(closed_groups_[i]);
+        entry.visible = false;
+        entry.open = false;
+        entry.index = i;
+        items.push_back(std::move(entry));
+    }
+    std::stable_sort(items.begin(), items.end(),
+                     [](const TrayMenuItem& a, const TrayMenuItem& b) {
+                         return CompareStringOrdinal(a.label.c_str(), -1, b.label.c_str(), -1,
+                                                     TRUE) == CSTR_LESS_THAN;
+                     });
+    const size_t group_count = items.size();
+
+    if (group_count == 0) {
+        TrayMenuItem entry;
+        entry.label = L"No groups";
+        entry.enabled = false;
+        items.push_back(std::move(entry));
+    }
+    const auto append_separator = [&items] {
+        TrayMenuItem entry;
+        entry.kind = TrayMenuItem::Kind::Separator;
+        items.push_back(std::move(entry));
+    };
+    const auto append_command = [&items](const wchar_t* label, UINT command) {
+        TrayMenuItem entry;
+        entry.label = label;
+        entry.command = command;
+        items.push_back(std::move(entry));
+    };
+    append_separator();
+    append_command(L"Settings...", kTraySettings);
+    append_command(L"Documentation", kTrayDocumentation);
+    append_command(L"About Desktop Secretary", kTrayAbout);
+    append_command(L"Check for updates...", kTrayCheckUpdates);
+    append_command(L"Diagnostics...", kTrayDiagnostics);
+    append_separator();
+    append_command(L"Exit Desktop Secretary", kTrayExit);
+
+    HMENU menu = CreatePopupMenu();
+    for (size_t i = 0; i < items.size(); ++i) {
+        const TrayMenuItem& entry = items[i];
+        const UINT id = entry.kind == TrayMenuItem::Kind::Group
+                            ? kTrayGroupFirst + static_cast<UINT>(i)
+                            : entry.command;
+        AppendMenuW(menu, MF_OWNERDRAW | (entry.enabled ? 0 : MF_GRAYED), id,
+                    reinterpret_cast<LPCWSTR>(&entry));
+    }
+    HBRUSH menu_background = CreateSolidBrush(RGB(32, 32, 32));
+    MENUINFO menu_info{};
+    menu_info.cbSize = sizeof(menu_info);
+    menu_info.fMask = MIM_BACKGROUND;
+    menu_info.hbrBack = menu_background;
+    SetMenuInfo(menu, &menu_info);
 
     POINT point{};
     GetCursorPos(&point);
@@ -501,22 +677,19 @@ void App::ShowTrayMenu() {
     const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y,
                                         0, host_, nullptr);
     DestroyMenu(menu);
+    DeleteObject(menu_background);
     PostMessageW(host_, WM_NULL, 0, 0);
 
-    if (command == kTrayNewGroup) {
-        NewGroup();
-    } else if (HandleGroupsMenuCommand(command)) {
-        // Opened or focused a group from the Groups submenu.
-    } else if (command == kTrayShowAll) {
-        ShowAll();
-    } else if (command == kTrayPeek) {
-        TogglePeek();
-    } else if (command == kTrayQuickHide) {
-        ToggleQuickHide();
-    } else if (command == kTrayStatusBar) {
-        SetStatusBarVisible(!status_bar_visible_);
-    } else if (command >= kFontFirst && command < kFontFirst + 4) {
-        SetUserScale(kFontScales[command - kFontFirst]);
+    if (command >= kTrayGroupFirst &&
+        command < kTrayGroupFirst + static_cast<UINT>(group_count)) {
+        const TrayMenuItem& entry = items[command - kTrayGroupFirst];
+        if (!entry.open) {
+            ReopenGroup(entry.index);
+        } else if (!entry.visible) {
+            ShowGroupOnly(entry.index);
+        } else if (entry.index < groups_.size()) {
+            PostMessageW(groups_[entry.index]->hwnd(), WM_CLOSE, 0, 0);
+        }
     } else if (command == kTraySettings) {
         ShowSettings(host_);
     } else if (command == kTrayDocumentation) {
@@ -536,6 +709,15 @@ void App::ShowAll() {
     SetPeek(false);
     SetQuickHidden(false);
     for (const std::unique_ptr<GroupWindow>& group : groups_) group->Show();
+}
+
+void App::ShowGroupOnly(size_t index) {
+    if (index >= groups_.size()) return;
+    quick_hidden_ = false;
+    for (size_t i = 0; i < groups_.size(); ++i) {
+        groups_[i]->SetQuickHidden(i != index);
+    }
+    groups_[index]->Show();
 }
 
 void App::ShowGroup(size_t index) {
@@ -1539,6 +1721,28 @@ LRESULT App::HandleHost(UINT message, WPARAM wparam, LPARAM lparam) {
             break;
         }
         return 0;
+
+    case WM_INITMENUPOPUP:
+        RemovePopupMenuBorder();
+        return 0;
+
+    case WM_MEASUREITEM: {
+        auto* measure = reinterpret_cast<MEASUREITEMSTRUCT*>(lparam);
+        if (measure && measure->CtlType == ODT_MENU) {
+            MeasureTrayMenuItem(host_, measure);
+            return TRUE;
+        }
+        return DefWindowProcW(host_, message, wparam, lparam);
+    }
+
+    case WM_DRAWITEM: {
+        auto* item = reinterpret_cast<DRAWITEMSTRUCT*>(lparam);
+        if (item && item->CtlType == ODT_MENU) {
+            DrawTrayMenuItem(host_, *item);
+            return TRUE;
+        }
+        return DefWindowProcW(host_, message, wparam, lparam);
+    }
 
     case WM_HOTKEY:
         if (wparam == kPeekHotkey) TogglePeek();
