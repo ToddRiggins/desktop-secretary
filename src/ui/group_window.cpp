@@ -2150,6 +2150,13 @@ void GroupWindow::ClearSelection() {
     selected_ = -1;
 }
 
+void GroupWindow::ClearSelectionUnlessWindow(HWND clicked) {
+    if (clicked == hwnd_) return;
+    if (selected_paths_.empty() && selected_ < 0) return;
+    ClearSelection();
+    Render();
+}
+
 void GroupWindow::SelectOnly(int index) {
     const std::vector<Item>& items = Items();
     if (index < 0 || index >= static_cast<int>(items.size())) return;
@@ -3057,6 +3064,8 @@ void GroupWindow::Render() {
         const float grid_top = canvas.top + 7;
         const float grid_left = canvas.left + 8;
         const bool scrollable = total_rows > rows_;
+        const float content_right =
+            canvas.right - 8 - (scrollable ? kScrollbarSpace : 0);
 
         const auto draw_item_icon = [&](Item& item, float x, float y, float size) {
             if (item.icon_available && item.icon.width == 0 && !item.icon_requested) {
@@ -3157,12 +3166,12 @@ void GroupWindow::Render() {
                 Item& item = items[item_index];
                 const float row_top = grid_top + i * kRowH;
                 item.hit = RECT{static_cast<LONG>(grid_left), static_cast<LONG>(row_top),
-                                static_cast<LONG>(canvas.right - 8),
+                                static_cast<LONG>(content_right),
                                 static_cast<LONG>(row_top + kRowH)};
                 const bool selected = IsSelectedPath(item.path);
                 if (selected || item_index == hovered_) {
                     draw_highlight(selected, item_index == hovered_,
-                                   D2D1::RectF(grid_left, row_top, canvas.right - 8,
+                                   D2D1::RectF(grid_left, row_top, content_right,
                                                row_top + kRowH));
                 }
                 draw_item_icon(item, grid_left + 3, row_top + (kRowH - kSmallRowIcon) / 2.0f,
@@ -3171,7 +3180,7 @@ void GroupWindow::Render() {
                     target->DrawText(
                         item.name.c_str(), static_cast<UINT32>(item.name.size()),
                         renderer_->list_format.Get(),
-                        D2D1::RectF(grid_left + 30, row_top, canvas.right - 10,
+                        D2D1::RectF(grid_left + 30, row_top, content_right - 2,
                                     row_top + kRowH),
                         text_brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
                 }
@@ -3179,7 +3188,7 @@ void GroupWindow::Render() {
         } else {
             const float header_top = canvas.top + 2;
             const float header_bottom = canvas.top + kDetailsHeaderH;
-            const float size_right = canvas.right - 10;
+            const float size_right = content_right - 2;
             const float size_left = size_right - 70;
             const float date_right = size_left - 10;
             const float date_left = date_right - 106;
@@ -3203,7 +3212,7 @@ void GroupWindow::Render() {
             auto header_line = solid(Color(255, 255, 255, 22));
             if (header_line) {
                 target->DrawLine(D2D1::Point2F(canvas.left + 8, header_bottom),
-                                 D2D1::Point2F(canvas.right - 8, header_bottom),
+                                 D2D1::Point2F(content_right, header_bottom),
                                  header_line.Get(), 1.0f);
             }
 
@@ -3214,13 +3223,13 @@ void GroupWindow::Render() {
                 Item& item = items[item_index];
                 const float row_top = rows_top + i * kRowH;
                 item.hit = RECT{static_cast<LONG>(canvas.left + 4), static_cast<LONG>(row_top),
-                                static_cast<LONG>(canvas.right - 8),
+                                static_cast<LONG>(content_right),
                                 static_cast<LONG>(row_top + kRowH)};
                 const bool selected = IsSelectedPath(item.path);
                 if (selected || item_index == hovered_) {
                     draw_highlight(selected, item_index == hovered_,
                                    D2D1::RectF(canvas.left + 4, row_top,
-                                               canvas.right - 8, row_top + kRowH));
+                                               content_right, row_top + kRowH));
                 }
                 draw_item_icon(item, canvas.left + 10,
                                row_top + (kRowH - kSmallRowIcon) / 2.0f, kSmallRowIcon);

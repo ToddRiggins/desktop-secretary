@@ -17,6 +17,7 @@ inline constexpr wchar_t kHostWindowClass[] = L"DesktopSecretaryHost";
 inline constexpr UINT kActivateMessage = WM_APP + 4;
 inline constexpr UINT kShutdownMessage = WM_APP + 5;
 inline constexpr UINT kGroupRemovedMessage = WM_APP + 8;
+inline constexpr UINT kSelectionOutsideMessage = WM_APP + 9;
 
 class App {
 public:
@@ -115,6 +116,7 @@ private:
     bool drag_cards_valid_ = false;
     int snap_gap_ = 8;
     HWND snap_overlay_ = nullptr;
+    HHOOK mouse_hook_ = nullptr;
     std::vector<RECT> snap_guides_;
     Worker file_worker_;
     Worker icon_worker_;

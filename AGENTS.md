@@ -28,6 +28,16 @@
 - No telemetry, network calls, or background services unless the task
   explicitly asks for an updater.
 
+## Release and installation
+
+- Never install or update the installed app yourself. Do not run the installer
+  against `%LOCALAPPDATA%\Programs\Desktop Secretary`.
+- When a new version is built and packaged, push the source and release
+  artifacts to GitHub first.
+- After the push, tell the user the version and download link so they can update
+  their installed copy and verify it.
+- Use only the development build, or an isolated copy, for testing UI changes.
+
 ## Build and verify
 
 ```bat

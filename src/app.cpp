@@ -203,9 +203,35 @@ constexpr UINT kGroupDeleteFirst = 4000;
 constexpr float kFontScales[] = {0.9f, 1.0f, 1.15f, 1.3f};
 constexpr const wchar_t* kFontLabels[] = {L"Small", L"Normal", L"Large", L"Extra large"};
 
+HWND g_host_window = nullptr;
+
+LRESULT CALLBACK MouseHookProc(int code, WPARAM wparam, LPARAM lparam) {
+    if (code == HC_ACTION && g_host_window &&
+        (wparam == WM_LBUTTONDOWN || wparam == WM_RBUTTONDOWN ||
+         wparam == WM_MBUTTONDOWN || wparam == WM_XBUTTONDOWN)) {
+        const auto* info = reinterpret_cast<const MSLLHOOKSTRUCT*>(lparam);
+        HWND clicked = WindowFromPoint(info->pt);
+        if (clicked) clicked = GetAncestor(clicked, GA_ROOT);
+        PostMessageW(g_host_window, kSelectionOutsideMessage,
+                     reinterpret_cast<WPARAM>(clicked), 0);
+    }
+    return CallNextHookEx(nullptr, code, wparam, lparam);
+}
+
 UINT TaskbarCreatedMessage() {
     static const UINT message = RegisterWindowMessageW(L"TaskbarCreated");
     return message;
+}
+
+void RemoveDevelopmentStartupEntry() {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER,
+                      L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0,
+                      KEY_SET_VALUE, &key) != ERROR_SUCCESS) {
+        return;
+    }
+    RegDeleteValueW(key, L"DesktopSecretaryDev");
+    RegCloseKey(key);
 }
 
 bool FolderHasEntries(const std::wstring& folder) {
@@ -258,6 +284,11 @@ bool PruneEmptyRecoveredGroups(std::vector<GroupState>& groups) {
 App::App(HINSTANCE instance) : instance_(instance) {}
 
 App::~App() {
+    if (mouse_hook_) {
+        UnhookWindowsHookEx(mouse_hook_);
+        mouse_hook_ = nullptr;
+    }
+    if (host_ == g_host_window) g_host_window = nullptr;
     if (host_) {
         UnregisterHotKey(host_, kPeekHotkey);
         UnregisterHotKey(host_, kQuickHideHotkey);
@@ -272,6 +303,7 @@ App::~App() {
 bool App::Init() {
     LogLine(L"starting " + std::wstring(AppDisplayName()));
     CleanupTempInstallers();
+    RemoveDevelopmentStartupEntry();
 
     AppState state = LoadState();
     bool recovered_from_backup = false;
@@ -313,6 +345,8 @@ bool App::Init() {
     ignored_folders_ = std::move(state.ignored_folders);
 
     if (!CreateHost()) return false;
+    g_host_window = host_;
+    mouse_hook_ = SetWindowsHookExW(WH_MOUSE_LL, MouseHookProc, GetModuleHandleW(nullptr), 0);
     AddTray();
 
     bool created_default = false;
@@ -1527,6 +1561,14 @@ LRESULT App::HandleHost(UINT message, WPARAM wparam, LPARAM lparam) {
             return 0;
         }
         break;
+
+    case kSelectionOutsideMessage: {
+        const HWND clicked = reinterpret_cast<HWND>(wparam);
+        for (const std::unique_ptr<GroupWindow>& group : groups_) {
+            group->ClearSelectionUnlessWindow(clicked);
+        }
+        return 0;
+    }
 
     case kGroupClosedMessage: {
         const HWND closed = reinterpret_cast<HWND>(wparam);

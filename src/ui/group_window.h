@@ -60,6 +60,7 @@ public:
     bool CanMovePaths() const override { return true; }
     bool OnPathsDropped(const std::vector<std::wstring>& paths, POINT screen_point) override;
     void PruneMissingItems();
+    void ClearSelectionUnlessWindow(HWND clicked);
 
 private:
     enum class SortField {

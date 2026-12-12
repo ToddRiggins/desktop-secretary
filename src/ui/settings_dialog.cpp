@@ -62,6 +62,8 @@ bool StartupEnabled() {
 }
 
 bool SetStartupEnabled(bool enabled) {
+    // Only the installed app owns the Windows startup entry.
+    if (IsDevelopmentBuild()) return true;
     HKEY key = nullptr;
 
     if (!enabled) {
@@ -193,7 +195,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wparam, LPARAM l
                 SendMessageW(state->combo, CB_GETCURSEL, 0, 0));
             const bool startup =
                 IsDlgButtonChecked(window, kStartupCheck) == BST_CHECKED;
-            if (!SetStartupEnabled(startup)) {
+            if (!IsDevelopmentBuild() && !SetStartupEnabled(startup)) {
                 MessageBoxW(window,
                             L"Could not update the Windows startup setting. The registry "
                             L"entry could not be written or verified.",
@@ -338,6 +340,10 @@ void ShowSettingsDialog(HWND owner, App& app) {
     SendMessageW(state.hint, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     SendMessageW(state.ok, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     SendMessageW(state.cancel, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    if (IsDevelopmentBuild()) {
+        SetWindowTextW(state.startup, L"Start with Windows (installed app only)");
+        EnableWindow(state.startup, FALSE);
+    }
 
     for (int i = 0; i < 4; ++i) {
         SendMessageW(state.combo, CB_ADDSTRING, 0,

@@ -1,6 +1,6 @@
 ; Desktop Secretary installer (Inno Setup 6)
 #define AppName "Desktop Secretary"
-#define AppVersion "0.6.24"
+#define AppVersion "0.6.25"
 #define AppPublisher "Todd Riggins"
 #define AppURL "https://github.com/ToddRiggins/desktop-secretary"
 #define AppExeName "DesktopSecretary.exe"
@@ -60,8 +60,22 @@ Filename: "{app}\{#AppExeName}"; Description: "Launch {#AppName}"; \
     Flags: nowait postinstall skipifsilent
 
 [Code]
+procedure RemoveDevelopmentStartup;
+begin
+  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'DesktopSecretaryDev');
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    RemoveDevelopmentStartup;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usPostUninstall then
+  begin
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'DesktopSecretary');
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'DesktopSecretaryDev');
+  end;
 end;
