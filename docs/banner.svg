@@ -43,7 +43,7 @@
   <rect width="1200" height="340" rx="24" fill="url(#halo)"/>
   <rect width="1200" height="340" rx="24" fill="url(#grid)"/>
   <rect x="1" y="1" width="1198" height="338" rx="23" fill="none" stroke="#ffffff" stroke-opacity=".08"/>
-  <path d="M64 214h556" stroke="url(#accent)" stroke-opacity=".35"/>
+  <path d="M64 232h556" stroke="url(#accent)" stroke-opacity=".35"/>
 
   <!-- Brand mark -->
   <g transform="translate(64 48)">
@@ -76,18 +76,17 @@
   <!-- Copy -->
   <text x="64" y="164" fill="#f2f5fb" font-family="Segoe UI Variable Display, Segoe UI, Arial, sans-serif" font-size="64" font-weight="700" letter-spacing="-2.2">Tabs for your desktop.</text>
   <text x="65" y="203" fill="#9aa6b8" font-family="Segoe UI, Arial, sans-serif" font-size="20">Real folders, tabbed groups, and drag-in/drag-out files.</text>
-  <text x="65" y="229" fill="#6f7d92" font-family="Segoe UI, Arial, sans-serif" font-size="14">Native C++20 · no Electron · no runtime · no telemetry</text>
 
   <!-- Chips -->
   <g font-family="Segoe UI, Arial, sans-serif" font-size="12.5" fill="#c8d3e6">
-    <rect x="64" y="260" width="154" height="34" rx="17" fill="#ffffff" fill-opacity=".045" stroke="#ffffff" stroke-opacity=".09"/>
-    <text x="141" y="282" text-anchor="middle">Windows 10 / 11</text>
-    <rect x="228" y="260" width="88" height="34" rx="17" fill="#ffffff" fill-opacity=".045" stroke="#ffffff" stroke-opacity=".09"/>
-    <text x="272" y="282" text-anchor="middle">C++20</text>
-    <rect x="326" y="260" width="160" height="34" rx="17" fill="#ffffff" fill-opacity=".045" stroke="#ffffff" stroke-opacity=".09"/>
-    <text x="406" y="282" text-anchor="middle">Direct2D + DirectWrite</text>
-    <rect x="496" y="260" width="92" height="34" rx="17" fill="#ffffff" fill-opacity=".045" stroke="#ffffff" stroke-opacity=".09"/>
-    <text x="542" y="282" text-anchor="middle">MIT License</text>
+    <rect x="64" y="250" width="124" height="34" rx="17" fill="#ffffff" fill-opacity=".045" stroke="#ffffff" stroke-opacity=".09"/>
+    <text x="126" y="272" text-anchor="middle">Windows 11</text>
+    <rect x="196" y="250" width="88" height="34" rx="17" fill="#ffffff" fill-opacity=".045" stroke="#ffffff" stroke-opacity=".09"/>
+    <text x="240" y="272" text-anchor="middle">C++20</text>
+    <rect x="292" y="250" width="160" height="34" rx="17" fill="#ffffff" fill-opacity=".045" stroke="#ffffff" stroke-opacity=".09"/>
+    <text x="372" y="272" text-anchor="middle">Direct2D + DirectWrite</text>
+    <rect x="460" y="250" width="92" height="34" rx="17" fill="#ffffff" fill-opacity=".045" stroke="#ffffff" stroke-opacity=".09"/>
+    <text x="506" y="272" text-anchor="middle">MIT License</text>
   </g>
 
   <!-- Layered group window -->

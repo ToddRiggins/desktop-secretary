@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%20%2F%2011-62cdfd?style=flat-square&logo=windows&logoColor=white">
+  <img alt="Windows 11" src="https://img.shields.io/badge/Windows-11-62cdfd?style=flat-square&logo=windows&logoColor=white">
   <img alt="C++20" src="https://img.shields.io/badge/C%2B%2B-20-a78bfa?style=flat-square&logo=cplusplus&logoColor=white">
   <img alt="Direct2D + DirectWrite" src="https://img.shields.io/badge/Direct2D-DirectWrite-62cdfd?style=flat-square">
   <img alt="Version 0.6.29" src="https://img.shields.io/badge/version-0.6.29-46d39a?style=flat-square">
@@ -204,7 +204,7 @@ certificate is in `LocalMachine\My`.
 
 ## 🛠️ Build from source
 
-Requirements: Windows 10/11 x64 and Visual Studio C++ tools (MSVC 19.4x+ with
+Requirements: Windows 11 x64 and Visual Studio C++ tools (MSVC 19.4x+ with
 the Windows SDK).
 
 ```bat
