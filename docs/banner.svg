@@ -1,75 +1,147 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="Desktop Secretary — tabbed desktop groups for Windows">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-label="Desktop Secretary — tabbed desktop groups for Windows">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0b0e14"/>
-      <stop offset="1" stop-color="#101522"/>
+      <stop offset="0" stop-color="#080b11"/>
+      <stop offset=".55" stop-color="#0b111b"/>
+      <stop offset="1" stop-color="#101827"/>
     </linearGradient>
-    <linearGradient id="glow" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#62cdfd" stop-opacity=".22"/>
-      <stop offset=".55" stop-color="#a78bfa" stop-opacity=".16"/>
-      <stop offset="1" stop-color="#62cdfd" stop-opacity="0"/>
-    </linearGradient>
+    <radialGradient id="halo" cx=".78" cy=".44" r=".52">
+      <stop offset="0" stop-color="#3f7cf5" stop-opacity=".24"/>
+      <stop offset=".55" stop-color="#7c5cff" stop-opacity=".07"/>
+      <stop offset="1" stop-color="#7c5cff" stop-opacity="0"/>
+    </radialGradient>
     <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0" stop-color="#62cdfd"/>
       <stop offset="1" stop-color="#a78bfa"/>
     </linearGradient>
     <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#1c2432"/>
-      <stop offset="1" stop-color="#12161f"/>
+      <stop offset="0" stop-color="#1d2430"/>
+      <stop offset="1" stop-color="#11151c"/>
     </linearGradient>
+    <linearGradient id="canvas" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#080b10"/>
+      <stop offset="1" stop-color="#0d1118"/>
+    </linearGradient>
+    <linearGradient id="work" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#4a78b0"/>
+      <stop offset="1" stop-color="#5686bd"/>
+    </linearGradient>
+    <linearGradient id="games" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#248c7f"/>
+      <stop offset="1" stop-color="#2ea99a"/>
+    </linearGradient>
+    <linearGradient id="archive" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#a67b3f"/>
+      <stop offset="1" stop-color="#c09757"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#cfe1ff" stroke-opacity=".035"/>
+    </pattern>
   </defs>
 
-  <rect width="1200" height="320" rx="28" fill="url(#bg)"/>
-  <rect width="1200" height="320" rx="28" fill="url(#glow)"/>
-  <rect x="1" y="1" width="1198" height="318" rx="27" fill="none" stroke="#ffffff" stroke-opacity=".08"/>
+  <rect width="1200" height="340" rx="24" fill="url(#bg)"/>
+  <rect width="1200" height="340" rx="24" fill="url(#halo)"/>
+  <rect width="1200" height="340" rx="24" fill="url(#grid)"/>
+  <rect x="1" y="1" width="1198" height="338" rx="23" fill="none" stroke="#ffffff" stroke-opacity=".08"/>
+  <path d="M64 214h556" stroke="url(#accent)" stroke-opacity=".35"/>
 
-  <g transform="translate(64 54)">
-    <rect x="0" y="0" width="44" height="44" rx="12" fill="#ffffff" fill-opacity=".06" stroke="#62cdfd" stroke-opacity=".5"/>
-    <rect x="7" y="13" width="30" height="22" rx="6" fill="#141924" stroke="#62cdfd" stroke-opacity=".7"/>
-    <rect x="11" y="9" width="10" height="6" rx="3" fill="#62cdfd"/>
-    <rect x="25" y="9" width="10" height="6" rx="3" fill="#3a4356"/>
-    <rect x="12" y="20" width="7" height="7" rx="1.5" fill="#f4c76b"/>
-    <rect x="22" y="20" width="7" height="7" rx="1.5" fill="#a78bfa"/>
+  <!-- Brand mark -->
+  <g transform="translate(64 48)">
+    <rect width="48" height="48" rx="14" fill="#ffffff" fill-opacity=".055" stroke="#62cdfd" stroke-opacity=".42"/>
+    <rect x="7" y="14" width="34" height="24" rx="7" fill="#0e141d" stroke="#62cdfd" stroke-opacity=".55"/>
+    <rect x="11" y="9" width="12" height="7" rx="3.5" fill="#62cdfd"/>
+    <rect x="26" y="9" width="10" height="7" rx="3.5" fill="#334158"/>
+    <rect x="13" y="22" width="8" height="8" rx="2" fill="#f4c76b"/>
+    <rect x="25" y="22" width="8" height="8" rx="2" fill="#a78bfa"/>
+  </g>
+  <text x="126" y="71" fill="#9aa6b8" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="600" letter-spacing="3.4">DESKTOP SECRETARY</text>
+  <text x="126" y="89" fill="#617087" font-family="Segoe UI, Arial, sans-serif" font-size="10.5" letter-spacing="1.2">WINDOWS DESKTOP ORGANIZER</text>
 
-    <text x="62" y="27" fill="#9aa6b8" font-family="Segoe UI, Arial, sans-serif" font-size="14" letter-spacing="3">DESKTOP SECRETARY</text>
+  <!-- Copy -->
+  <text x="64" y="164" fill="#f2f5fb" font-family="Segoe UI Variable Display, Segoe UI, Arial, sans-serif" font-size="64" font-weight="700" letter-spacing="-2.2">Tabs for your desktop.</text>
+  <text x="65" y="203" fill="#9aa6b8" font-family="Segoe UI, Arial, sans-serif" font-size="20">Real folders, tabbed groups, and drag-in/drag-out files.</text>
+  <text x="65" y="229" fill="#6f7d92" font-family="Segoe UI, Arial, sans-serif" font-size="14">Native C++20 · no Electron · no runtime · no telemetry</text>
+
+  <!-- Chips -->
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="12.5" fill="#c8d3e6">
+    <rect x="64" y="260" width="154" height="34" rx="17" fill="#ffffff" fill-opacity=".045" stroke="#ffffff" stroke-opacity=".09"/>
+    <text x="141" y="282" text-anchor="middle">Windows 10 / 11</text>
+    <rect x="228" y="260" width="88" height="34" rx="17" fill="#ffffff" fill-opacity=".045" stroke="#ffffff" stroke-opacity=".09"/>
+    <text x="272" y="282" text-anchor="middle">C++20</text>
+    <rect x="326" y="260" width="160" height="34" rx="17" fill="#ffffff" fill-opacity=".045" stroke="#ffffff" stroke-opacity=".09"/>
+    <text x="406" y="282" text-anchor="middle">Direct2D + DirectWrite</text>
+    <rect x="496" y="260" width="92" height="34" rx="17" fill="#ffffff" fill-opacity=".045" stroke="#ffffff" stroke-opacity=".09"/>
+    <text x="542" y="282" text-anchor="middle">MIT License</text>
   </g>
 
-  <text x="64" y="152" fill="#f2f5fb" font-family="Segoe UI, Arial, sans-serif" font-size="62" font-weight="700" letter-spacing="-1.5">Tabs for your desktop.</text>
-  <text x="64" y="194" fill="#9aa6b8" font-family="Segoe UI, Arial, sans-serif" font-size="21">Native C++ group windows. Drop files in to move them off the Desktop.</text>
+  <!-- Layered group window -->
+  <g transform="translate(0 0)">
+    <rect x="716" y="58" width="432" height="244" rx="20" fill="#000000" fill-opacity=".34"/>
+    <rect x="704" y="48" width="432" height="244" rx="20" fill="url(#card)" stroke="#ffffff" stroke-opacity=".11"/>
 
-  <g font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#c8d3e6">
-    <rect x="64" y="232" width="154" height="36" rx="18" fill="#ffffff" fill-opacity=".05" stroke="#ffffff" stroke-opacity=".10"/>
-    <text x="90" y="255">Windows 10 / 11</text>
-    <rect x="230" y="232" width="166" height="36" rx="18" fill="#ffffff" fill-opacity=".05" stroke="#ffffff" stroke-opacity=".10"/>
-    <text x="255" y="255">Direct2D + DirectWrite</text>
-    <rect x="408" y="232" width="118" height="36" rx="18" fill="#ffffff" fill-opacity=".05" stroke="#ffffff" stroke-opacity=".10"/>
-    <text x="437" y="255">MIT License</text>
-  </g>
-
-  <g transform="translate(748 84)">
-    <rect x="0" y="0" width="388" height="196" rx="18" fill="url(#card)" stroke="#ffffff" stroke-opacity=".10"/>
-
-    <!-- Flat, equal-width tabs; tab colors are user-selectable. -->
-    <rect x="18" y="16" width="103" height="30" rx="4" fill="#457b9d" fill-opacity=".92"/>
-    <rect x="125" y="16" width="103" height="30" rx="4" fill="#2a9d8f" fill-opacity=".62"/>
-    <rect x="232" y="16" width="103" height="30" rx="4" fill="#ffffff" fill-opacity=".05"/>
-    <g font-family="Segoe UI, Arial, sans-serif" font-size="12" text-anchor="middle">
-      <text x="69.5" y="36" fill="#f7fbff">Work</text>
-      <text x="176.5" y="36" fill="#f7fbff">Games</text>
-      <text x="283.5" y="36" fill="#9aa6b8">Archive</text>
-    </g>
-    <rect x="344" y="18" width="26" height="26" rx="4" fill="#ffffff" fill-opacity=".08"/>
-    <g stroke="#9aa6b8" stroke-width="1.5" stroke-linecap="round">
-      <line x1="351" y1="31" x2="363" y2="31"/>
-      <line x1="357" y1="25" x2="357" y2="37"/>
+    <!-- Tabs -->
+    <rect x="720" y="62" width="124" height="32" rx="5" fill="url(#work)"/>
+    <rect x="848" y="62" width="124" height="32" rx="5" fill="url(#games)"/>
+    <rect x="976" y="62" width="124" height="32" rx="5" fill="url(#archive)"/>
+    <g font-family="Segoe UI, Arial, sans-serif" font-size="12.5" text-anchor="middle" fill="#ffffff">
+      <text x="782" y="83">Work</text>
+      <text x="910" y="83">Games</text>
+      <text x="1038" y="83">Archive</text>
     </g>
 
-    <!-- Inset content canvas: the real app shows an empty drop target until items exist. -->
-    <rect x="18" y="54" width="352" height="104" rx="10" fill="#000000" fill-opacity=".30" stroke="#ffffff" stroke-opacity=".06"/>
-    <text x="194" y="111" text-anchor="middle" fill="#9aa6b8" font-family="Segoe UI, Arial, sans-serif" font-size="12">Drop files or folders here</text>
+    <!-- Header controls: hide and roll-up/expand -->
+    <g stroke="#dbe4f0" stroke-opacity=".8" stroke-width="1.6" stroke-linecap="round">
+      <line x1="1112" y1="78" x2="1122" y2="78"/>
+      <path d="M1112 96l5-5 5 5" fill="none"/>
+    </g>
 
-    <!-- Status bar: count on the right only. -->
-    <rect x="18" y="166" width="352" height="1" fill="#ffffff" fill-opacity=".07"/>
-    <text x="362" y="184" text-anchor="end" fill="#9aa6b8" font-family="Segoe UI, Arial, sans-serif" font-size="10">0 items</text>
+    <!-- Content canvas -->
+    <rect x="720" y="106" width="396" height="142" rx="11" fill="url(#canvas)" stroke="#ffffff" stroke-opacity=".055"/>
+
+    <!-- Item icons -->
+    <g font-family="Segoe UI, Arial, sans-serif" font-size="8.5" fill="#c6d0df" text-anchor="middle">
+      <g transform="translate(742 126)">
+        <path d="M0 6a4 4 0 014-4h9l4 4h13a4 4 0 014 4v16a4 4 0 01-4 4H4a4 4 0 01-4-4z" fill="#e8c56b"/>
+        <text x="17" y="43" fill="#aab6c6">Assets</text>
+      </g>
+      <g transform="translate(830 126)">
+        <path d="M0 6a4 4 0 014-4h9l4 4h13a4 4 0 014 4v16a4 4 0 01-4 4H4a4 4 0 01-4-4z" fill="#e8c56b"/>
+        <text x="17" y="43" fill="#aab6c6">Design</text>
+      </g>
+      <g transform="translate(918 126)">
+        <path d="M4 0h12l8 8v26a4 4 0 01-4 4H4a4 4 0 01-4-4V4a4 4 0 014-4z" fill="#dbe5f3"/>
+        <path d="M16 0l8 8h-6a2 2 0 01-2-2z" fill="#aab9cc"/>
+        <text x="12" y="48" fill="#aab6c6">Budget.xlsx</text>
+      </g>
+      <g transform="translate(1006 126)">
+        <path d="M4 0h12l8 8v26a4 4 0 01-4 4H4a4 4 0 01-4-4V4a4 4 0 014-4z" fill="#dbe5f3"/>
+        <path d="M16 0l8 8h-6a2 2 0 01-2-2z" fill="#aab9cc"/>
+        <text x="12" y="48" fill="#aab6c6">Notes.txt</text>
+      </g>
+      <g transform="translate(742 184)">
+        <path d="M0 6a4 4 0 014-4h9l4 4h13a4 4 0 014 4v16a4 4 0 01-4 4H4a4 4 0 01-4-4z" fill="#e8c56b"/>
+        <text x="17" y="43" fill="#aab6c6">Screenshots</text>
+      </g>
+      <g transform="translate(830 184)">
+        <path d="M4 0h12l8 8v26a4 4 0 01-4 4H4a4 4 0 01-4-4V4a4 4 0 014-4z" fill="#dbe5f3"/>
+        <path d="M16 0l8 8h-6a2 2 0 01-2-2z" fill="#aab9cc"/>
+        <text x="12" y="48" fill="#aab6c6">Archive.zip</text>
+      </g>
+      <g transform="translate(918 184)">
+        <path d="M4 0h12l8 8v26a4 4 0 01-4 4H4a4 4 0 01-4-4V4a4 4 0 014-4z" fill="#dbe5f3"/>
+        <path d="M16 0l8 8h-6a2 2 0 01-2-2z" fill="#aab9cc"/>
+        <text x="12" y="48" fill="#aab6c6">Brief.docx</text>
+      </g>
+      <g transform="translate(1006 184)">
+        <path d="M4 0h12l8 8v26a4 4 0 01-4 4H4a4 4 0 01-4-4V4a4 4 0 014-4z" fill="#dbe5f3"/>
+        <path d="M16 0l8 8h-6a2 2 0 01-2-2z" fill="#aab9cc"/>
+        <text x="12" y="48" fill="#aab6c6">Reference.pdf</text>
+      </g>
+    </g>
+
+    <!-- Status bar -->
+    <line x1="720" y1="258" x2="1116" y2="258" stroke="#ffffff" stroke-opacity=".07"/>
+    <text x="720" y="276" fill="#7e8a9c" font-family="Segoe UI, Arial, sans-serif" font-size="8.5">C: 509.5 GB free</text>
+    <text x="1116" y="276" text-anchor="end" fill="#7e8a9c" font-family="Segoe UI, Arial, sans-serif" font-size="8.5">5 files · 3 folders</text>
   </g>
 </svg>
