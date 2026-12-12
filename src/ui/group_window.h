@@ -193,6 +193,11 @@ private:
     int MaxStartRow() const;
     int Columns() const;
     int Rows() const;
+    enum class HeaderButton {
+        None,
+        Hide,
+        RollUp
+    };
     enum class ResizeEdge {
         None,
         Left,
@@ -205,6 +210,10 @@ private:
         BottomRight
     };
     ResizeEdge HitResizeEdge(int x, int y) const;
+    RECT HideButtonRect() const;
+    RECT RollButtonRect() const;
+    HeaderButton HitHeaderButton(int x, int y) const;
+    void HideGroup();
     void UpdateResize(POINT cursor);
     int HitTab(int x, int y) const;
     float TotalScale() const;
@@ -249,6 +258,7 @@ private:
     std::vector<std::wstring> selected_paths_;
     std::wstring selection_anchor_;
     int hovered_tab_ = -1;
+    HeaderButton hovered_header_ = HeaderButton::None;
     int pressed_tab_ = -1;
     POINT tab_press_point_{};
     bool tab_drag_armed_ = false;

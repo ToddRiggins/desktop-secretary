@@ -185,6 +185,8 @@ constexpr UINT kTrayDocumentation = 3;
 constexpr UINT kTrayAbout = 4;
 constexpr UINT kTrayCheckUpdates = 5;
 constexpr UINT kTrayDiagnostics = 6;
+constexpr UINT kTrayShowAll = 7;
+constexpr UINT kTrayQuickHide = 8;
 constexpr UINT kTrayGroupFirst = 10000;
 constexpr UINT kRestoreBackupMessage = WM_APP + 6;
 constexpr UINT kRestoreLayoutMessage = WM_APP + 7;
@@ -194,7 +196,6 @@ constexpr int kQuickHideHotkey = 2;
 // groups were open.
 constexpr UINT kGroupOpenFirst = 1000;
 constexpr UINT kGroupClosedFirst = 2000;
-constexpr UINT kGroupDeleteFirst = 4000;
 
 
 HWND g_host_window = nullptr;
@@ -601,7 +602,7 @@ void DrawTrayMenuItem(HWND window, const DRAWITEMSTRUCT& item) {
 
 void App::ShowTrayMenu() {
     std::vector<TrayMenuItem> items;
-    items.reserve(groups_.size() + closed_groups_.size() + 7);
+    items.reserve(groups_.size() + closed_groups_.size() + 9);
     for (size_t i = 0; i < groups_.size(); ++i) {
         TrayMenuItem entry;
         entry.kind = TrayMenuItem::Kind::Group;
@@ -646,6 +647,9 @@ void App::ShowTrayMenu() {
         entry.command = command;
         items.push_back(std::move(entry));
     };
+    append_command(L"Show all groups", kTrayShowAll);
+    append_command(quick_hidden() ? L"Show groups" : L"Quick-hide groups",
+                   kTrayQuickHide);
     append_separator();
     append_command(L"Settings...", kTraySettings);
     append_command(L"Documentation", kTrayDocumentation);
@@ -690,6 +694,10 @@ void App::ShowTrayMenu() {
         } else if (entry.index < groups_.size()) {
             PostMessageW(groups_[entry.index]->hwnd(), WM_CLOSE, 0, 0);
         }
+    } else if (command == kTrayShowAll) {
+        ShowAll();
+    } else if (command == kTrayQuickHide) {
+        ToggleQuickHide();
     } else if (command == kTraySettings) {
         ShowSettings(host_);
     } else if (command == kTrayDocumentation) {
@@ -753,30 +761,6 @@ void App::ReopenGroup(size_t index) {
     if (index >= closed_groups_.size()) return;
     GroupState state = closed_groups_[index];
     if (!CreateGroup(std::move(state))) return;
-    closed_groups_.erase(closed_groups_.begin() + static_cast<ptrdiff_t>(index));
-    Save();
-}
-
-void App::DeleteClosedGroup(size_t index) {
-    if (index >= closed_groups_.size()) return;
-    if (MessageBoxW(host_,
-                    L"Permanently remove this hidden group from Desktop Secretary?\n\n"
-                    L"Its tab folders and files will remain on disk.",
-                    L"Desktop Secretary",
-                    MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) {
-        return;
-    }
-    const GroupState& group = closed_groups_[index];
-    const auto remember = [this](const std::wstring& folder) {
-        if (folder.empty()) return;
-        for (const std::wstring& known : ignored_folders_) {
-            if (SamePath(known, folder)) return;
-        }
-        ignored_folders_.push_back(folder);
-    };
-    for (const TabState& tab : group.tabs) remember(tab.folder);
-    for (const TabState& tab : group.closed_tabs) remember(tab.folder);
-
     closed_groups_.erase(closed_groups_.begin() + static_cast<ptrdiff_t>(index));
     Save();
 }
@@ -879,25 +863,6 @@ void App::AppendGroupsMenu(HMENU menu, HWND exclude) const {
         any = true;
     }
 
-    if (!closed_groups_.empty()) {
-        HMENU deletes = CreatePopupMenu();
-        for (size_t i = 0; i < closed_groups_.size(); ++i) {
-            std::wstring label;
-            for (const TabState& tab : closed_groups_[i].tabs) {
-                if (tab.title.empty()) continue;
-                if (!label.empty()) label += L" · ";
-                label += tab.title;
-            }
-            if (label.empty()) {
-                label = closed_groups_[i].title.empty() ? L"Group" : closed_groups_[i].title;
-            }
-            AppendMenuW(deletes, MF_STRING, kGroupDeleteFirst + static_cast<UINT>(i),
-                        label.c_str());
-        }
-        AppendMenuW(groups, MF_POPUP, reinterpret_cast<UINT_PTR>(deletes),
-                    L"Delete hidden group");
-    }
-
     if (!any) {
         AppendMenuW(groups, MF_STRING | MF_GRAYED, 0,
                     exclude ? L"No other groups" : L"No groups");
@@ -912,11 +877,6 @@ bool App::HandleGroupsMenuCommand(UINT command) {
     }
     if (command >= kGroupClosedFirst && command < kGroupClosedFirst + closed_groups_.size()) {
         ReopenGroup(command - kGroupClosedFirst);
-        return true;
-    }
-    if (command >= kGroupDeleteFirst &&
-        command < kGroupDeleteFirst + closed_groups_.size()) {
-        DeleteClosedGroup(command - kGroupDeleteFirst);
         return true;
     }
     return false;

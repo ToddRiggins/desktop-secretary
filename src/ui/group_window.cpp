@@ -49,6 +49,11 @@ constexpr int kShadow = 28;
 constexpr int kRadius = 24;
 constexpr int kHeaderH = 42;
 constexpr int kRolledCardH = kHeaderH + 4;
+constexpr int kHeaderButtonW = 18;
+constexpr int kHeaderButtonH = 16;
+constexpr int kHeaderButtonGap = 2;
+constexpr int kHeaderButtonRight = 8;
+constexpr int kHeaderButtonTop = 3;
 constexpr int kTabDragThreshold = 5;
 constexpr int kTabHeight = 30;
 constexpr int kTabGap = 4;
@@ -113,11 +118,7 @@ constexpr UINT kMenuRollUp = 24;
 constexpr UINT kMenuShowTabFolder = 25;
 constexpr UINT kMenuImportFolder = 26;
 constexpr UINT kMenuRemoveGroup = 28;
-constexpr UINT kMenuShowAllGroups = 34;
-constexpr UINT kMenuPeekGroups = 35;
-constexpr UINT kMenuQuickHideGroups = 36;
 constexpr UINT kMenuStatusBar = 37;
-constexpr UINT kHiddenTabFirst = 5000;
 constexpr UINT kTabRename = 200;
 constexpr UINT kTabNew = 201;
 constexpr UINT kTabClose = 202;
@@ -2887,7 +2888,7 @@ void GroupWindow::Render() {
 
     const int tab_count = static_cast<int>(tabs_.size());
     const float tabs_left = card.left + 14.0f;
-    const float tabs_right = card.right - 14.0f;
+    const float tabs_right = card.right - 14.0f - static_cast<float>(kHeaderButtonW);
     const float tabs_available = std::max(0.0f, tabs_right - tabs_left);
     float tab_w = 0.0f;
     int first_tab = 0;
@@ -3038,6 +3039,36 @@ void GroupWindow::Render() {
                              guide.Get(), 2.0f);
         }
     }
+
+    const RECT hide_button = HideButtonRect();
+    const RECT roll_button = RollButtonRect();
+    const auto draw_header_button = [&](const RECT& rect, bool hovered) {
+        const D2D1_RECT_F button = D2D1::RectF(
+            static_cast<float>(rect.left), static_cast<float>(rect.top),
+            static_cast<float>(rect.right), static_cast<float>(rect.bottom));
+        if (hovered) {
+            auto fill = solid(Color(255, 255, 255, 20));
+            if (fill) target->FillRoundedRectangle(rounded(button, 4), fill.Get());
+        }
+        auto ink = solid(Color(243, 243, 243, 225));
+        if (!ink) return;
+        const float mid_x = (button.left + button.right) / 2.0f;
+        const float mid_y = (button.top + button.bottom) / 2.0f;
+        if (rect.top == hide_button.top) {
+            target->DrawLine(D2D1::Point2F(mid_x - 4.0f, mid_y),
+                             D2D1::Point2F(mid_x + 4.0f, mid_y), ink.Get(), 1.5f);
+            return;
+        }
+        const float direction = rolled_up_ ? 1.0f : -1.0f;
+        target->DrawLine(D2D1::Point2F(mid_x - 4.0f, mid_y - direction * 2.0f),
+                         D2D1::Point2F(mid_x, mid_y + direction * 2.0f), ink.Get(),
+                         1.5f);
+        target->DrawLine(D2D1::Point2F(mid_x, mid_y + direction * 2.0f),
+                         D2D1::Point2F(mid_x + 4.0f, mid_y - direction * 2.0f),
+                         ink.Get(), 1.5f);
+    };
+    draw_header_button(hide_button, hovered_header_ == HeaderButton::Hide);
+    draw_header_button(roll_button, hovered_header_ == HeaderButton::RollUp);
 
     if (rolled_up_) {
         for (Item& item : items) item.hit = RECT{};
@@ -3568,18 +3599,6 @@ void GroupWindow::ShowMenu(POINT screen) {
                                                                           : MF_GRAYED);
     AppendMenuW(menu, journal_flags, kMenuUndo, L"Undo last move");
     AppendMenuW(menu, journal_flags, kMenuRevealLast, L"Show last move destination");
-    HMENU hidden = CreatePopupMenu();
-    if (closed_tabs_.empty()) {
-        AppendMenuW(hidden, MF_STRING | MF_GRAYED, 0, L"No hidden tabs");
-    } else {
-        for (size_t i = 0; i < closed_tabs_.size(); ++i) {
-            std::wstring label = closed_tabs_[i].title;
-            if (label.empty()) label = L"Untitled tab";
-            AppendMenuW(hidden, MF_STRING,
-                        kHiddenTabFirst + static_cast<UINT>(i), label.c_str());
-        }
-    }
-    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(hidden), L"Reopen hidden tab");
     AppendMenuW(menu, MF_STRING, kMenuShowTabFolder, L"Show current tab folder");
     AppendMenuW(menu, MF_STRING, kMenuImportFolder, L"Import folder as tab...");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -3596,12 +3615,6 @@ void GroupWindow::ShowMenu(POINT screen) {
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kMenuNewTab, L"New tab");
     AppendMenuW(menu, MF_STRING, kMenuNewGroup, L"New group");
-    AppendMenuW(menu, MF_STRING, kMenuShowAllGroups, L"Show all groups");
-    AppendMenuW(menu, MF_STRING | (app_.peek_active() ? MF_CHECKED : 0), kMenuPeekGroups,
-                L"Peek groups\tCtrl+Alt+P");
-    AppendMenuW(menu, MF_STRING, kMenuQuickHideGroups,
-                app_.quick_hidden() ? L"Show groups\tCtrl+Alt+H"
-                                    : L"Quick-hide groups\tCtrl+Alt+H");
     AppendMenuW(menu, MF_STRING | (app_.status_bar_visible() ? MF_CHECKED : 0), kMenuStatusBar,
                 L"Show status bar");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -3618,11 +3631,6 @@ void GroupWindow::ShowMenu(POINT screen) {
                                         0, hwnd_, nullptr);
     DestroyMenu(menu);
 
-    if (command >= kHiddenTabFirst &&
-        command < kHiddenTabFirst + closed_tabs_.size()) {
-        ReopenClosedTab(static_cast<int>(command - kHiddenTabFirst));
-        return;
-    }
     if (app_.HandleGroupsMenuCommand(command)) return;
 
     switch (command) {
@@ -3683,15 +3691,6 @@ void GroupWindow::ShowMenu(POINT screen) {
     case kMenuNewGroup:
         app_.NewGroup();
         break;
-    case kMenuShowAllGroups:
-        app_.ShowAll();
-        break;
-    case kMenuPeekGroups:
-        app_.TogglePeek();
-        break;
-    case kMenuQuickHideGroups:
-        app_.ToggleQuickHide();
-        break;
     case kMenuStatusBar:
         app_.SetStatusBarVisible(!app_.status_bar_visible());
         break;
@@ -3711,14 +3710,7 @@ void GroupWindow::ShowMenu(POINT screen) {
         RemoveGroup();
         break;
     case kMenuCloseGroup:
-        if (pending_operations_ > 0) {
-            MessageBoxW(hwnd_,
-                        L"A file operation is still running. Wait for it to finish before "
-                        L"hiding this group.",
-                        L"Desktop Secretary", MB_OK | MB_ICONINFORMATION);
-        } else {
-            DestroyWindow(hwnd_);
-        }
+        HideGroup();
         break;
     default:
         if (command >= kMenuFontFirst && command < kMenuFontFirst + 4) {
@@ -4092,6 +4084,35 @@ void GroupWindow::SwitchTab(int index) {
     RequestFolderSizes();
 }
 
+RECT GroupWindow::HideButtonRect() const {
+    const int right = kShadow + card_w_ - kHeaderButtonRight;
+    const int top = kShadow + kHeaderButtonTop;
+    return RECT{right - kHeaderButtonW, top, right, top + kHeaderButtonH};
+}
+
+RECT GroupWindow::RollButtonRect() const {
+    RECT rect = HideButtonRect();
+    OffsetRect(&rect, 0, kHeaderButtonH + kHeaderButtonGap);
+    return rect;
+}
+
+GroupWindow::HeaderButton GroupWindow::HitHeaderButton(int x, int y) const {
+    if (Contains(HideButtonRect(), x, y)) return HeaderButton::Hide;
+    if (Contains(RollButtonRect(), x, y)) return HeaderButton::RollUp;
+    return HeaderButton::None;
+}
+
+void GroupWindow::HideGroup() {
+    if (pending_operations_ > 0) {
+        MessageBoxW(hwnd_,
+                    L"A file operation is still running. Wait for it to finish before "
+                    L"hiding this group.",
+                    L"Desktop Secretary", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    DestroyWindow(hwnd_);
+}
+
 int GroupWindow::HitTab(int x, int y) const {
     for (int i = 0; i < static_cast<int>(tab_hits_.size()); ++i) {
         if (Contains(tab_hits_[i], x, y)) return i;
@@ -4268,6 +4289,16 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         const float scale = TotalScale();
         const int x = static_cast<int>(std::lround(static_cast<double>(GET_X_LPARAM(lparam)) / scale));
         const int y = static_cast<int>(std::lround(static_cast<double>(GET_Y_LPARAM(lparam)) / scale));
+        switch (HitHeaderButton(x, y)) {
+        case HeaderButton::Hide:
+            HideGroup();
+            return 0;
+        case HeaderButton::RollUp:
+            ToggleRolledUp();
+            return 0;
+        default:
+            break;
+        }
         const ResizeEdge edge = HitResizeEdge(x, y);
         if (!locked_ && !rolled_up_ && edge != ResizeEdge::None) {
             resizing_ = edge;
@@ -4458,13 +4489,19 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
                 static_cast<int>(std::lround(static_cast<double>(GET_X_LPARAM(lparam)) / scale));
             const int y =
                 static_cast<int>(std::lround(static_cast<double>(GET_Y_LPARAM(lparam)) / scale));
-            const int tab = HitTab(x, y);
+            const HeaderButton header = HitHeaderButton(x, y);
             bool changed = false;
+            if (header != hovered_header_) {
+                hovered_header_ = header;
+                changed = true;
+            }
+            const int tab = header == HeaderButton::None ? HitTab(x, y) : -1;
             if (tab != hovered_tab_) {
                 hovered_tab_ = tab;
                 changed = true;
             }
-            const int hit = tab >= 0 ? -1 : HitItem(x, y);
+            const int hit =
+                header == HeaderButton::None && tab < 0 ? HitItem(x, y) : -1;
             if (hit != hovered_) {
                 hovered_ = hit;
                 changed = true;
@@ -4480,10 +4517,12 @@ LRESULT GroupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
 
     case WM_MOUSELEAVE:
         tracking_ = false;
-        if (hovered_ != -1 || hovered_tab_ != -1 ) {
+        if (hovered_ != -1 || hovered_tab_ != -1 ||
+            hovered_header_ != HeaderButton::None) {
             hovered_ = -1;
             hovered_tab_ = -1;
-                    Render();
+            hovered_header_ = HeaderButton::None;
+            Render();
         }
         return 0;
 

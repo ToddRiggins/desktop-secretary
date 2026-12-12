@@ -83,7 +83,6 @@ private:
     void SetQuickHidden(bool hidden);
     void SetPeek(bool active);
     void ReopenGroup(size_t index);
-    void DeleteClosedGroup(size_t index);
     bool RecoverOrphanedTabs();
     GroupWindow* CreateGroup(GroupState state);
     AppState BuildState() const;
